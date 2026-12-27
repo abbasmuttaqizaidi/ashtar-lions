@@ -82,7 +82,7 @@ export function SelectField({
         )}
         <select
           id={id}
-          className={`w-full min-w-0 max-w-full min-h-[44px] rounded-xl border border-border bg-canvas text-base sm:text-xs font-bold text-ink focus:bg-surface focus:border-primary focus:outline-none ${
+          className={`w-full min-w-0 max-w-full min-h-[44px] rounded-xl border border-border bg-canvas text-base sm:text-xs font-bold text-ink focus:bg-surface focus:border-primary focus:outline-none [&>option]:bg-surface [&>option]:text-ink ${
             leftAdornment ? 'pl-9 pr-3' : 'px-3'
           } ${className}`}
           {...props}

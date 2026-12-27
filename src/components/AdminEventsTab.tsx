@@ -318,8 +318,8 @@ export function AdminEventsTab({
                         variant="ghost"
                         size="sm"
                         onClick={() => setConfirmDeleteId(ev.id)}
-                        icon={<Trash2 className="w-3.5 h-3.5 text-negative" />}
-                        className="text-negative bg-negative-soft hover:opacity-90"
+                        icon={<Trash2 className="w-3.5 h-3.5 text-negative-ink" />}
+                        className="text-negative-ink bg-negative-soft hover:opacity-90"
                       >
                         Delete
                       </Button>

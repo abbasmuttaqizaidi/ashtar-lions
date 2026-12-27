@@ -488,28 +488,8 @@ create policy "payment_requests_insert_own_or_admin"
 drop policy if exists "payment_requests_update_own_or_admin" on ashtar_lions.payment_requests;
 create policy "payment_requests_update_own_or_admin"
   on ashtar_lions.payment_requests for update
-  using (
-    ashtar_lions.is_super_admin()
-    or (
-      user_id = auth.uid()
-      and status <> 'approved'
-      and exists (
-        select 1 from ashtar_lions.annual_events e
-        where e.id = event_id and e.status = 'active'
-      )
-    )
-  )
-  with check (
-    ashtar_lions.is_super_admin()
-    or (
-      user_id = auth.uid()
-      and status <> 'approved'
-      and exists (
-        select 1 from ashtar_lions.annual_events e
-        where e.id = event_id and e.status = 'active'
-      )
-    )
-  );
+  using (ashtar_lions.is_super_admin())
+  with check (ashtar_lions.is_super_admin());
 
 drop policy if exists "payment_requests_delete_own_or_admin" on ashtar_lions.payment_requests;
 create policy "payment_requests_delete_own_or_admin"

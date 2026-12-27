@@ -12,8 +12,8 @@ interface BadgeProps {
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
   primary: 'bg-primary text-primary-foreground',
   secondary: 'bg-secondary text-ink-muted',
-  positive: 'bg-positive-soft text-positive',
-  negative: 'bg-negative-soft text-negative',
+  positive: 'bg-positive-soft text-positive-ink',
+  negative: 'bg-negative-soft text-negative-ink',
   'dark-surface': 'bg-white/10 text-white border border-white/15',
 };
 

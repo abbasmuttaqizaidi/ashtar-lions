@@ -14,7 +14,7 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
   default: 'bg-surface border border-border rounded-2xl shadow-2xs',
-  primary: 'bg-primary text-primary-foreground rounded-3xl shadow-lg shadow-slate-900/10',
+  primary: 'bg-hero text-hero-foreground border border-white/10 rounded-3xl shadow-lg shadow-slate-950/20',
   dashed: 'bg-surface border border-dashed border-border-strong rounded-2xl',
   subtle: 'bg-canvas border border-border rounded-2xl',
 };

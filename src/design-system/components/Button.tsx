@@ -82,7 +82,7 @@ interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const ICON_VARIANT_CLASSES = {
   secondary: 'bg-secondary text-ink-muted hover:bg-secondary-hover hover:text-ink',
-  danger: 'bg-negative-soft text-negative hover:opacity-90',
+  danger: 'bg-negative-soft text-negative-ink hover:opacity-90',
   ghost: 'bg-transparent text-ink-muted hover:bg-secondary hover:text-ink',
 };
 

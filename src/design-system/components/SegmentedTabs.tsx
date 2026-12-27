@@ -16,8 +16,8 @@ interface SegmentedTabsProps<T extends string> {
 
 const ACTIVE_TONE_CLASSES = {
   default: 'bg-surface text-ink shadow-sm',
-  positive: 'bg-surface text-positive shadow-sm',
-  negative: 'bg-surface text-negative shadow-sm',
+  positive: 'bg-surface text-positive-ink shadow-sm',
+  negative: 'bg-surface text-negative-ink shadow-sm',
 };
 
 export function SegmentedTabs<T extends string>({

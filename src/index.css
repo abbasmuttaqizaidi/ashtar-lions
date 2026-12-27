@@ -5,6 +5,9 @@
   --color-primary-hover: #1e293b;
   --color-primary-foreground: #ffffff;
 
+  --color-hero: #0f172a;
+  --color-hero-foreground: #ffffff;
+
   --color-secondary: #f1f5f9;
   --color-secondary-hover: #e2e8f0;
   --color-secondary-foreground: #0f172a;
@@ -20,23 +23,64 @@
   --color-ink-subtle: #94a3b8;
 
   --color-positive: #059669;
+  --color-positive-ink: #059669;
   --color-positive-soft: #ecfdf5;
   --color-positive-border: #a7f3d0;
 
   --color-negative: #e11d48;
+  --color-negative-ink: #e11d48;
   --color-negative-soft: #fff1f2;
   --color-negative-border: #fecdd3;
 }
 
+/* Dark theme tokens applied automatically for Super Admin */
+.theme-admin-dark {
+  color-scheme: dark;
+  --color-primary: #ffffff;
+  --color-primary-hover: #e2e8f0;
+  --color-primary-foreground: #0f172a;
+
+  --color-hero: #162033;
+  --color-hero-foreground: #ffffff;
+
+  --color-secondary: #1e293b;
+  --color-secondary-hover: #334155;
+  --color-secondary-foreground: #f8fafc;
+
+  --color-canvas: #090e1a;
+  --color-canvas-outer: #020617;
+  --color-surface: #0f172a;
+  --color-border: #1e293b;
+  --color-border-strong: #334155;
+
+  --color-ink: #f8fafc;
+  --color-ink-muted: #94a3b8;
+  --color-ink-subtle: #64748b;
+
+  --color-positive: #059669;
+  --color-positive-ink: #34d399;
+  --color-positive-soft: rgba(16, 185, 129, 0.14);
+  --color-positive-border: rgba(52, 211, 153, 0.3);
+
+  --color-negative: #e11d48;
+  --color-negative-ink: #fb7185;
+  --color-negative-soft: rgba(244, 63, 94, 0.14);
+  --color-negative-border: rgba(251, 113, 133, 0.3);
+}
+
 @layer base {
-  html,
-  body {
+  html {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
     color: var(--color-ink);
     background-color: var(--color-canvas-outer);
-    overflow-x: hidden;
-    overscroll-behavior-y: none;
+  }
+
+  body {
+    margin: 0;
+    overflow-x: clip;
+    color: var(--color-ink);
+    background-color: var(--color-canvas-outer);
   }
 
   @media (max-width: 639px) {

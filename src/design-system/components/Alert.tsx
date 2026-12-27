@@ -10,7 +10,7 @@ interface AlertProps {
 }
 
 const VARIANT_CLASSES: Record<AlertVariant, string> = {
-  error: 'bg-negative-soft border-negative-border text-negative',
+  error: 'bg-negative-soft border-negative-border text-negative-ink',
   neutral: 'bg-secondary border-border text-ink-muted',
   info: 'bg-canvas border-border text-ink-muted',
 };

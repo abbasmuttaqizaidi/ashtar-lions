@@ -12,7 +12,7 @@ import {
 } from '../design-system';
 import { saveContribution, savePaymentRequest } from '../lib/api';
 import { formatINR, todayISO } from '../lib/format';
-import type { Contribution, PaymentMode, PaymentRequest, Profile } from '../types/database';
+import type { Contribution, PaymentMode, Profile } from '../types/database';
 
 const UPI_ID = 'yamzaidi@ptyes';
 const UPI_PAYEE_NAME = 'SYED ABBAS MUTTAQI ZAIDI';
@@ -27,7 +27,6 @@ interface ContributionModalProps {
   memberOptions?: Profile[];
   isAdminDirect?: boolean;
   editingContribution?: Contribution | null;
-  editingRequest?: PaymentRequest | null;
   onSaved: () => Promise<void>;
 }
 
@@ -40,7 +39,6 @@ export function ContributionModal({
   memberOptions,
   isAdminDirect = false,
   editingContribution = null,
-  editingRequest = null,
   onSaved,
 }: ContributionModalProps) {
   const [step, setStep] = useState<'details' | 'qr'>('details');
@@ -65,12 +63,6 @@ export function ContributionModal({
       setContributorName(editingContribution.contributor_name || defaultContributorName);
       setPaymentMode(editingContribution.payment_mode || 'UPI');
       setContributedOn(editingContribution.contributed_on || todayISO());
-    } else if (editingRequest) {
-      setSelectedUserId(editingRequest.user_id);
-      setAmount(String(editingRequest.amount));
-      setContributorName(editingRequest.contributor_name || defaultContributorName);
-      setPaymentMode(editingRequest.payment_mode === 'Cash' ? 'Cash' : 'UPI');
-      setContributedOn(editingRequest.paid_on || todayISO());
     } else {
       const initialMember = memberOptions?.[0];
       setSelectedUserId(initialMember?.id ?? targetUserId);
@@ -79,17 +71,10 @@ export function ContributionModal({
       setPaymentMode('UPI');
       setContributedOn(todayISO());
     }
-  }, [
-    open,
-    editingContribution,
-    editingRequest,
-    defaultContributorName,
-    targetUserId,
-    memberOptions,
-  ]);
+  }, [open, editingContribution, defaultContributorName, targetUserId, memberOptions]);
 
   const numericAmount = Number(amount);
-  const isEditing = Boolean(editingContribution || editingRequest);
+  const isEditing = Boolean(editingContribution);
   const isOnlineMemberPayment = !isAdminDirect && !editingContribution && paymentMode === 'UPI';
 
   const submitEntry = async () => {
@@ -101,7 +86,7 @@ export function ContributionModal({
     setSaving(true);
     setError(null);
     try {
-      if (isAdminDirect && !editingRequest) {
+      if (isAdminDirect) {
         await saveContribution({
           id: editingContribution?.id,
           event_id: eventId,
@@ -115,14 +100,13 @@ export function ContributionModal({
         });
       } else {
         await savePaymentRequest({
-          id: editingRequest?.id,
           event_id: eventId,
-          user_id: editingRequest?.user_id ?? selectedUserId,
+          user_id: selectedUserId,
           amount: numericAmount,
           contributor_name: contributorName || defaultContributorName,
           payment_mode: paymentMode === 'Cash' ? 'Cash' : 'UPI',
-          transaction_ref: editingRequest?.transaction_ref ?? '',
-          note: editingRequest?.note ?? '',
+          transaction_ref: '',
+          note: '',
           paid_on: contributedOn,
         });
       }
@@ -144,7 +128,7 @@ export function ContributionModal({
     }
     setError(null);
 
-    if (isOnlineMemberPayment && !editingRequest) {
+    if (isOnlineMemberPayment) {
       setStep('qr');
       return;
     }
@@ -177,8 +161,6 @@ export function ContributionModal({
       title={
         step === 'qr'
           ? 'Scan & Pay via QR'
-          : editingRequest
-          ? 'Edit Pending Payment'
           : editingContribution
           ? 'Edit Contribution'
           : isAdminDirect
@@ -316,19 +298,15 @@ export function ContributionModal({
           <div className="space-y-2">
             <Button
               type="submit"
-              variant={isOnlineMemberPayment && !editingRequest ? 'primary' : 'positive'}
+              variant={isOnlineMemberPayment ? 'primary' : 'positive'}
               size="lg"
               fullWidth
               disabled={saving}
-              icon={
-                isOnlineMemberPayment && !editingRequest ? (
-                  <QrCode className="w-4 h-4" />
-                ) : undefined
-              }
+              icon={isOnlineMemberPayment ? <QrCode className="w-4 h-4" /> : undefined}
             >
               {saving
                 ? 'Saving...'
-                : isOnlineMemberPayment && !editingRequest
+                : isOnlineMemberPayment
                 ? 'Proceed to Pay (Show QR)'
                 : isEditing
                 ? 'Update Entry'
@@ -336,18 +314,6 @@ export function ContributionModal({
                 ? 'Submit Cash Payment'
                 : 'Save Contribution'}
             </Button>
-
-            {editingRequest && paymentMode === 'UPI' && (
-              <Button
-                variant="outline"
-                size="md"
-                fullWidth
-                icon={<QrCode className="w-4 h-4" />}
-                onClick={() => setStep('qr')}
-              >
-                Open Payment QR Code
-              </Button>
-            )}
           </div>
         </form>
       ) : (
@@ -381,7 +347,7 @@ export function ContributionModal({
                 onClick={() => void handleCopyUpi()}
                 icon={
                   copied ? (
-                    <Check className="w-3.5 h-3.5 text-positive" />
+                    <Check className="w-3.5 h-3.5 text-positive-ink" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )

@@ -83,7 +83,6 @@ export function AdminOverviewTab({
 
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
-  const [editingRequest, setEditingRequest] = useState<PaymentRequest | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -314,10 +313,7 @@ export function AdminOverviewTab({
           { value: 'members', label: 'Members' },
           {
             value: 'contributions',
-            label:
-              eventTotals.pendingCount > 0
-                ? `Contributions (${eventTotals.pendingCount} pending)`
-                : `Contributions (${contributions.length})`,
+            label: 'Contributions',
             activeTone: 'positive',
           },
           {
@@ -330,24 +326,24 @@ export function AdminOverviewTab({
 
       {section === 'members' && (
         <>
-          <Card variant="primary" padding="lg">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
-                <Crown className="w-3.5 h-3.5" />
-                Super Admin • Full Event Pool
+          <Card variant="primary" padding="md" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5" />
+                  {event.title}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {formatDateRange(event.start_date, event.end_date)}
+                </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <h2 className="text-base font-bold text-white">{event.title}</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {formatDateRange(event.start_date, event.end_date)}
-            </p>
-
-            <div className="mt-3 mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5">
               <p className="text-xs text-slate-400">Net Event Balance</p>
               <p
-                className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
+                className={`text-2xl font-extrabold font-mono-num tracking-tight ${
                   eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-white'
                 }`}
               >
@@ -362,7 +358,7 @@ export function AdminOverviewTab({
                 tone="positive"
               />
               <StatBox
-                label="Total Spent"
+                label="Spent"
                 value={formatINR(eventTotals.totalSpent)}
                 tone="negative"
               />
@@ -393,32 +389,32 @@ export function AdminOverviewTab({
 
       {section === 'contributions' && (
         <>
-          <Card variant="primary" padding="lg">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
-                <ArrowDownLeft className="w-3.5 h-3.5" />
-                Event Contributions
+          <Card variant="primary" padding="md" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                  {event.title}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {formatDateRange(event.start_date, event.end_date)}
+                </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <h2 className="text-base font-bold text-white">{event.title}</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {formatDateRange(event.start_date, event.end_date)}
-            </p>
-
-            <div className="mt-3 mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5">
               <p className="text-xs text-slate-400">Recorded Contributions</p>
-              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(eventTotals.totalContro)}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <StatBox
                 label={`Pending (${eventTotals.pendingCount})`}
                 value={formatINR(eventTotals.pendingAmount)}
-                icon={<Clock className="w-3.5 h-3.5" />}
+                icon={<Clock className="w-3 h-3" />}
                 tone="neutral"
               />
               <StatBox
@@ -437,7 +433,6 @@ export function AdminOverviewTab({
               icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
               onClick={() => {
                 setEditingContro(null);
-                setEditingRequest(null);
                 setControModalOpen(true);
               }}
             >
@@ -449,30 +444,30 @@ export function AdminOverviewTab({
 
       {section === 'expenses' && (
         <>
-          <Card variant="primary" padding="lg">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                Event Expenses
+          <Card variant="primary" padding="md" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  {event.title}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {formatDateRange(event.start_date, event.end_date)}
+                </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <h2 className="text-base font-bold text-white">{event.title}</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {formatDateRange(event.start_date, event.end_date)}
-            </p>
-
-            <div className="mt-3 mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5">
               <p className="text-xs text-slate-400">
                 {categoryFilter === 'All' ? 'Total Spent' : `${categoryFilter} Spent`}
               </p>
-              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(categoryFilter === 'All' ? eventTotals.totalSpent : filteredExpensesTotal)}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <StatBox label="Items" value={String(filteredExpenses.length)} tone="negative" />
               <StatBox
                 label="Categories"
@@ -567,7 +562,7 @@ export function AdminOverviewTab({
                       <div className="flex items-center gap-1 shrink-0">
                         <div className="text-right">
                           <p className="text-xs font-semibold text-ink-subtle">Contributed</p>
-                          <p className="text-base font-extrabold font-mono-num text-positive">
+                          <p className="text-base font-extrabold font-mono-num text-positive-ink">
                             {formatINR(row.totalContro)}
                           </p>
                         </div>
@@ -578,14 +573,14 @@ export function AdminOverviewTab({
                     <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-xs">
                       <span className="text-ink-muted">
                         Spent:{' '}
-                        <strong className="font-mono-num text-negative">
+                        <strong className="font-mono-num text-negative-ink">
                           {formatINR(row.totalSpent)}
                         </strong>{' '}
                         <span className="text-ink-subtle">({row.expenseCount} items)</span>
                       </span>
                       <span className="text-ink-muted">
                         Balance:{' '}
-                        <strong className={`font-mono-num ${over ? 'text-negative' : 'text-ink'}`}>
+                        <strong className={`font-mono-num ${over ? 'text-negative-ink' : 'text-ink'}`}>
                           {formatINR(row.balance)}
                         </strong>
                       </span>
@@ -617,7 +612,7 @@ export function AdminOverviewTab({
                     key={req.id}
                     item={req}
                     memberTag={member ? `${member.name} (@${member.username})` : undefined}
-                    canEdit={true}
+                    canDelete={true}
                     canReview={true}
                     reviewing={reviewingId === req.id}
                     onReview={(status) => handleReviewRequest(req.id, status)}
@@ -626,11 +621,6 @@ export function AdminOverviewTab({
                     onRequestDelete={() => setConfirmDeleteId(`req-${req.id}`)}
                     onCancelDelete={() => setConfirmDeleteId(null)}
                     onConfirmDelete={() => handleDeleteRequest(req.id)}
-                    onEdit={() => {
-                      setEditingContro(null);
-                      setEditingRequest(req);
-                      setControModalOpen(true);
-                    }}
                   />
                 );
               })}
@@ -644,7 +634,7 @@ export function AdminOverviewTab({
             </h3>
             {filteredContributions.length === 0 ? (
               <EmptyState
-                icon={<Wallet className="w-6 h-6 text-positive" />}
+                icon={<Wallet className="w-6 h-6 text-positive-ink" />}
                 title="No recorded contributions yet"
                 description="Approved member payments and admin entries are recorded here."
               />
@@ -663,7 +653,6 @@ export function AdminOverviewTab({
                     onCancelDelete={() => setConfirmDeleteId(null)}
                     onConfirmDelete={() => handleDeleteContro(item.id)}
                     onEdit={() => {
-                      setEditingRequest(null);
                       setEditingContro(item);
                       setControModalOpen(true);
                     }}
@@ -695,7 +684,7 @@ export function AdminOverviewTab({
 
           {filteredExpenses.length === 0 ? (
             <EmptyState
-              icon={<Receipt className="w-6 h-6 text-negative" />}
+              icon={<Receipt className="w-6 h-6 text-negative-ink" />}
               title={
                 categoryFilter === 'All'
                   ? 'No expenses recorded yet'
@@ -768,7 +757,6 @@ export function AdminOverviewTab({
             memberOptions={profiles}
             isAdminDirect={true}
             editingContribution={editingContro}
-            editingRequest={editingRequest}
             onSaved={onRefresh}
           />
 

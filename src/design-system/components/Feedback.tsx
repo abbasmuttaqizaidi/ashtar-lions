@@ -49,12 +49,12 @@ export function StatBox({
       : 'text-slate-300';
 
   return (
-    <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
-      <div className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide ${labelColor}`}>
+    <div className="rounded-xl bg-white/5 border border-white/10 px-2.5 py-2">
+      <div className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide ${labelColor}`}>
         {icon}
         {label}
       </div>
-      <p className="text-base font-extrabold font-mono-num text-white mt-1 truncate">{value}</p>
+      <p className="text-sm font-extrabold font-mono-num text-white mt-0.5 truncate">{value}</p>
     </div>
   );
 }
@@ -74,7 +74,7 @@ export function ConfirmInline({
 }) {
   return (
     <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2">
-      <span className="text-xs font-semibold text-negative">{prompt}</span>
+      <span className="text-xs font-semibold text-negative-ink">{prompt}</span>
       <div className="flex items-center gap-2">
         <Button variant="secondary" size="sm" onClick={onCancel}>
           Cancel

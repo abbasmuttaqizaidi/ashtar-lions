@@ -79,7 +79,6 @@ export function PersonalHisabView({
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
-  const [editingRequest, setEditingRequest] = useState<PaymentRequest | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -211,10 +210,10 @@ export function PersonalHisabView({
 
   return (
     <div className="space-y-4">
-      <Card variant="primary" padding="lg">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+      <Card variant="primary" padding="md" className="rounded-2xl">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300 truncate">
               {activeSection === 'contro'
                 ? isSuperAdminView
                   ? `${ownerProfile.name} — Contributions`
@@ -225,9 +224,9 @@ export function PersonalHisabView({
                   : 'Expenses'
                 : isSuperAdminView
                 ? `${ownerProfile.name} — Entries`
-                : 'Contribution & Expense Summary'}
+                : 'Summary'}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-slate-400 truncate">
               {event.title} • {formatDateRange(event.start_date, event.end_date)}
             </p>
           </div>
@@ -238,23 +237,23 @@ export function PersonalHisabView({
 
         {activeSection === 'contro' && (
           <>
-            <div className="mb-4">
-              <p className="text-xs text-slate-400 font-medium">Recorded Contributions</p>
-              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+              <p className="text-xs text-slate-400 font-medium">Recorded</p>
+              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(totals.totalContro)}
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <StatBox
-                label="Recorded"
+                label="Approved"
                 value={String(contributions.length)}
-                icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
+                icon={<ArrowDownLeft className="w-3 h-3" />}
                 tone="positive"
               />
               <StatBox
                 label={`Pending (${totals.pendingCount})`}
                 value={formatINR(totals.pendingAmount)}
-                icon={<Clock className="w-3.5 h-3.5" />}
+                icon={<Clock className="w-3 h-3" />}
                 tone="neutral"
               />
             </div>
@@ -263,19 +262,19 @@ export function PersonalHisabView({
 
         {activeSection === 'expenses' && (
           <>
-            <div className="mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2.5">
               <p className="text-xs text-slate-400 font-medium">
                 {categoryFilter === 'All' ? 'Total Spent' : `${categoryFilter} Spent`}
               </p>
-              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(categoryFilter === 'All' ? totals.totalSpent : filteredExpenseTotal)}
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <StatBox
                 label="Items"
                 value={String(filteredExpenses.length)}
-                icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+                icon={<ArrowUpRight className="w-3 h-3" />}
                 tone="negative"
               />
               <StatBox label="Categories" value={String(usedCategoriesCount)} tone="neutral" />
@@ -285,12 +284,12 @@ export function PersonalHisabView({
 
         {activeSection === 'all' && (
           <>
-            <div className="mb-4">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400 font-medium">
                 {isOverspent ? 'Overspent By' : 'Remaining Balance'}
               </p>
               <p
-                className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
+                className={`text-2xl font-extrabold font-mono-num tracking-tight ${
                   isOverspent ? 'text-rose-400' : 'text-white'
                 }`}
               >
@@ -298,8 +297,8 @@ export function PersonalHisabView({
               </p>
             </div>
 
-            <div className="mb-4">
-              <div className="flex justify-between text-[11px] text-slate-400 mb-1.5">
+            <div className="mb-2.5">
+              <div className="flex justify-between text-[10px] text-slate-400 mb-1">
                 <span>Contribution Used</span>
                 <span className="font-mono-num font-semibold text-slate-200">
                   {totals.spentPct}%
@@ -308,17 +307,17 @@ export function PersonalHisabView({
               <ProgressBar percent={totals.spentPct} over={isOverspent} trackTone="dark" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <StatBox
-                label="Total Contributed"
+                label="Contributed"
                 value={formatINR(totals.totalContro)}
-                icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
+                icon={<ArrowDownLeft className="w-3 h-3" />}
                 tone="positive"
               />
               <StatBox
-                label="Total Spent"
+                label="Spent"
                 value={formatINR(totals.totalSpent)}
-                icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+                icon={<ArrowUpRight className="w-3 h-3" />}
                 tone="negative"
               />
             </div>
@@ -348,7 +347,6 @@ export function PersonalHisabView({
           icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
           onClick={() => {
             setEditingContro(null);
-            setEditingRequest(null);
             setControModalOpen(true);
           }}
         >
@@ -379,7 +377,6 @@ export function PersonalHisabView({
             icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
             onClick={() => {
               setEditingContro(null);
-              setEditingRequest(null);
               setControModalOpen(true);
             }}
           >
@@ -409,7 +406,7 @@ export function PersonalHisabView({
             { value: 'all', label: `All (${contributions.length + expenses.length})` },
             {
               value: 'contro',
-              label: `Contributions (${contributions.length})`,
+              label: 'Contributions',
               activeTone: 'positive',
             },
             { value: 'expenses', label: `Expenses (${expenses.length})`, activeTone: 'negative' },
@@ -446,7 +443,7 @@ export function PersonalHisabView({
                   <PaymentRequestRow
                     key={req.id}
                     item={req}
-                    canEdit={canEdit}
+                    canDelete={canEdit}
                     canReview={isSuperAdminView}
                     reviewing={reviewingId === req.id}
                     onReview={(status) => handleReviewRequest(req.id, status)}
@@ -455,11 +452,6 @@ export function PersonalHisabView({
                     onRequestDelete={() => setConfirmDeleteId(`req-${req.id}`)}
                     onCancelDelete={() => setConfirmDeleteId(null)}
                     onConfirmDelete={() => handleDeleteRequest(req.id)}
-                    onEdit={() => {
-                      setEditingContro(null);
-                      setEditingRequest(req);
-                      setControModalOpen(true);
-                    }}
                   />
                 ))}
               </div>
@@ -474,7 +466,7 @@ export function PersonalHisabView({
               )}
               {contributions.length === 0 ? (
                 <EmptyState
-                  icon={<Wallet className="w-6 h-6 text-positive" />}
+                  icon={<Wallet className="w-6 h-6 text-positive-ink" />}
                   title="No recorded contributions yet"
                   description="Tap 'Add Contribution' to pay via UPI QR. Payments appear here once approved by the Super Admin."
                 />
@@ -490,7 +482,6 @@ export function PersonalHisabView({
                     onCancelDelete={() => setConfirmDeleteId(null)}
                     onConfirmDelete={() => handleDeleteContro(item.id)}
                     onEdit={() => {
-                      setEditingRequest(null);
                       setEditingContro(item);
                       setControModalOpen(true);
                     }}
@@ -505,7 +496,7 @@ export function PersonalHisabView({
           <div className="space-y-2.5">
             {filteredExpenses.length === 0 ? (
               <EmptyState
-                icon={<Receipt className="w-6 h-6 text-negative" />}
+                icon={<Receipt className="w-6 h-6 text-negative-ink" />}
                 title={
                   categoryFilter === 'All'
                     ? 'No expenses listed yet'
@@ -546,7 +537,7 @@ export function PersonalHisabView({
                   <PaymentRequestRow
                     key={req.id}
                     item={req}
-                    canEdit={canEdit}
+                    canDelete={canEdit}
                     canReview={isSuperAdminView}
                     reviewing={reviewingId === req.id}
                     onReview={(status) => handleReviewRequest(req.id, status)}
@@ -555,11 +546,6 @@ export function PersonalHisabView({
                     onRequestDelete={() => setConfirmDeleteId(`req-${req.id}`)}
                     onCancelDelete={() => setConfirmDeleteId(null)}
                     onConfirmDelete={() => handleDeleteRequest(req.id)}
-                    onEdit={() => {
-                      setEditingContro(null);
-                      setEditingRequest(req);
-                      setControModalOpen(true);
-                    }}
                   />
                 ))}
               </div>
@@ -585,7 +571,6 @@ export function PersonalHisabView({
                       onCancelDelete={() => setConfirmDeleteId(null)}
                       onConfirmDelete={() => handleDeleteContro(entry.data.id)}
                       onEdit={() => {
-                        setEditingRequest(null);
                         setEditingContro(entry.data);
                         setControModalOpen(true);
                       }}
@@ -621,7 +606,6 @@ export function PersonalHisabView({
         defaultContributorName={ownerProfile.name}
         isAdminDirect={isSuperAdminView}
         editingContribution={editingContro}
-        editingRequest={editingRequest}
         onSaved={onRefresh}
       />
 
@@ -641,7 +625,7 @@ export function PersonalHisabView({
 export function PaymentRequestRow({
   item,
   memberTag,
-  canEdit,
+  canDelete,
   canReview = false,
   reviewing = false,
   onReview,
@@ -650,11 +634,10 @@ export function PaymentRequestRow({
   onRequestDelete,
   onCancelDelete,
   onConfirmDelete,
-  onEdit,
 }: {
   item: PaymentRequest;
   memberTag?: string;
-  canEdit: boolean;
+  canDelete: boolean;
   canReview?: boolean;
   reviewing?: boolean;
   onReview?: (status: ApprovalStatus) => void;
@@ -663,7 +646,6 @@ export function PaymentRequestRow({
   onRequestDelete: () => void;
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
-  onEdit: () => void;
 }) {
   const isRejected = item.status === 'rejected';
   return (
@@ -699,16 +681,13 @@ export function PaymentRequestRow({
         <div className="text-right shrink-0">
           <p
             className={`text-base font-extrabold font-mono-num ${
-              isRejected ? 'text-negative line-through' : 'text-ink'
+              isRejected ? 'text-negative-ink line-through' : 'text-ink'
             }`}
           >
             +{formatINR(item.amount)}
           </p>
-          {canEdit && !confirmDelete && (
+          {canDelete && !confirmDelete && (
             <div className="flex items-center justify-end gap-1 mt-1.5">
-              <IconButton variant="secondary" size="sm" onClick={onEdit} aria-label="Edit payment">
-                <Pencil className="w-3.5 h-3.5" />
-              </IconButton>
               <IconButton
                 variant="danger"
                 size="sm"
@@ -752,7 +731,7 @@ export function PaymentRequestRow({
         </div>
       )}
 
-      {canEdit && confirmDelete && (
+      {canDelete && confirmDelete && (
         <ConfirmInline
           prompt="Remove this payment request?"
           busy={deleting}
@@ -814,7 +793,7 @@ export function ContributionRow({
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-positive">
+          <p className="text-base font-extrabold font-mono-num text-positive-ink">
             +{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
@@ -897,7 +876,7 @@ export function ExpenseRow({
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-negative">
+          <p className="text-base font-extrabold font-mono-num text-negative-ink">
             -{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (

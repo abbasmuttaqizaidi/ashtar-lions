@@ -57,6 +57,13 @@ function MainApp() {
 
   const isSuperAdmin = profile?.role === 'super_admin';
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-admin-dark', Boolean(isSuperAdmin));
+    return () => {
+      document.documentElement.classList.remove('theme-admin-dark');
+    };
+  }, [isSuperAdmin]);
+
   const loadEventsAndProfiles = useCallback(async () => {
     if (!profile) return;
     setDataError(null);
@@ -245,7 +252,7 @@ function MainApp() {
   }
 
   return (
-    <div className="min-h-dvh bg-canvas-outer flex justify-center">
+    <div className="min-h-dvh bg-canvas-outer flex justify-center overflow-x-clip">
       <div className="w-full max-w-md bg-canvas min-h-dvh shadow-sm flex flex-col relative">
         {/* Sticky Mobile App Header */}
         <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-border px-4 pt-3 pb-3 space-y-2.5">
@@ -315,7 +322,7 @@ function MainApp() {
           )}
         </header>
 
-        <main className="flex-1 px-4 pt-4 pb-24">
+        <main className="flex-1 px-4 pt-4 pb-28">
           {dataError && (
             <Alert variant="error" className="mb-4">
               {dataError}
