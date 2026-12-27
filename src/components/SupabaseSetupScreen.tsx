@@ -1,14 +1,14 @@
 import { CheckCircle2, Database, ShieldAlert, Terminal } from 'lucide-react';
-import { Alert, Card } from '../design-system';
+import { Alert, Card, IconBox } from '../design-system';
 
 export function SupabaseSetupScreen() {
   return (
     <div className="min-h-dvh bg-canvas-outer flex justify-center">
       <div className="w-full max-w-md bg-surface min-h-dvh shadow-sm flex flex-col p-6">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
+          <IconBox variant="primary" size="lg" className="shadow-sm">
             <ShieldAlert className="w-6 h-6" />
-          </div>
+          </IconBox>
           <div>
             <h1 className="text-lg font-extrabold text-ink">AshtarLions</h1>
             <p className="text-xs font-medium text-ink-muted">Supabase Backend Setup Required</p>

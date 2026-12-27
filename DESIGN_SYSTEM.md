@@ -18,9 +18,10 @@ Every screen and modal **must** import from `src/design-system` instead of creat
 
 | Component | Purpose |
 | :--- | :--- |
-| `Button`, `IconButton` | Primary, secondary, outline, positive, danger, and ghost actions (`min-h >= 36px` / `46px`) |
-| `Card` | Default, primary dark summary, subtle, and dashed container cards |
-| `InputField`, `SelectField` | Consistent form controls with labels, hints, and adornments |
+| `Button`, `ButtonLink`, `IconButton` | Primary, secondary, outline, positive, danger, ghost actions and link buttons |
+| `Card` | Default, primary dark summary, subtle, dashed, and interactive pressable cards |
+| `InputField`, `SelectField`, `CheckboxField` | Consistent form controls with labels, hints, and adornments |
+| `IconBox` | Standardized icon badge containers (`sm`, `md`, `lg`) |
 | `Badge` | Rectangular (`rounded-md`) status, role, and category tags |
 | `SegmentedTabs` | 2-way or 3-way tab switchers |
 | `Alert` | Inline error, info, and neutral notices |

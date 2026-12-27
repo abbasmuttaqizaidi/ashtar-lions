@@ -6,8 +6,10 @@ import {
   BottomSheet,
   Button,
   Card,
+  CheckboxField,
   ConfirmInline,
   EmptyState,
+  IconBox,
   InputField,
 } from '../design-system';
 import {
@@ -157,9 +159,9 @@ export function AdminEventsTab({
       <Card padding="md" className="rounded-3xl">
         <form onSubmit={handleCreate} className="space-y-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center">
+            <IconBox variant="primary" size="sm">
               <Plus className="w-4 h-4 stroke-[2.5]" />
-            </div>
+            </IconBox>
             <div>
               <h2 className="text-sm font-extrabold text-ink">Create Event</h2>
               <p className="text-[11px] text-ink-muted">
@@ -217,15 +219,11 @@ export function AdminEventsTab({
             onChange={(e) => setDescription(e.target.value)}
           />
 
-          <label className="flex items-center gap-2.5 pt-1 text-xs font-semibold text-ink cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={activateNow}
-              onChange={(e) => setActivateNow(e.target.checked)}
-              className="w-4 h-4 rounded border-border accent-primary"
-            />
-            Set as current active event immediately
-          </label>
+          <CheckboxField
+            label="Set as current active event immediately"
+            checked={activateNow}
+            onChange={(e) => setActivateNow(e.target.checked)}
+          />
 
           {error && <Alert variant="error">{error}</Alert>}
 
@@ -257,13 +255,14 @@ export function AdminEventsTab({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => onSelectEvent(ev.id)}
-                        className="text-left text-sm font-extrabold text-ink hover:underline"
+                        className="px-0 min-h-0 h-auto text-left text-sm font-extrabold text-ink hover:bg-transparent hover:underline"
                       >
                         {ev.title}
-                      </button>
+                      </Button>
                       <Badge variant={isActive ? 'positive' : 'secondary'}>
                         {isActive ? 'Current Event' : 'Inactive'}
                       </Badge>

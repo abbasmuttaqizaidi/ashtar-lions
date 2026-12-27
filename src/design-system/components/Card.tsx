@@ -7,6 +7,8 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
   variant?: CardVariant;
   padding?: CardPadding;
   active?: boolean;
+  interactive?: boolean;
+  onPress?: () => void;
   children: ReactNode;
 }
 
@@ -28,16 +30,29 @@ export function Card({
   variant = 'default',
   padding = 'md',
   active = false,
+  interactive = false,
+  onPress,
   children,
   className = '',
   ...props
 }: CardProps) {
   const activeRing = active ? 'border-primary ring-2 ring-primary/15' : '';
+  const baseClass = `${VARIANT_CLASSES[variant]} ${PADDING_CLASSES[padding]} ${activeRing} ${className}`;
+
+  if (onPress || interactive) {
+    return (
+      <button
+        type="button"
+        onClick={onPress}
+        className={`w-full text-left block hover:border-primary active:scale-[0.99] transition ${baseClass}`}
+      >
+        {children}
+      </button>
+    );
+  }
+
   return (
-    <div
-      className={`${VARIANT_CLASSES[variant]} ${PADDING_CLASSES[padding]} ${activeRing} ${className}`}
-      {...props}
-    >
+    <div className={baseClass} {...props}>
       {children}
     </div>
   );

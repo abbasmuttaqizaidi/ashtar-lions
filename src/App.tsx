@@ -22,6 +22,7 @@ import {
   BottomNav,
   Button,
   EmptyState,
+  IconBox,
   IconButton,
   SelectField,
   type BottomNavItem,
@@ -31,10 +32,11 @@ import {
   fetchContributions,
   fetchEvents,
   fetchExpenses,
+  fetchPaymentRequests,
 } from './lib/api';
 import { formatDateRange } from './lib/format';
 import { isSupabaseConfigured } from './lib/supabase';
-import type { AnnualEvent, Contribution, Expense, Profile } from './types/database';
+import type { AnnualEvent, Contribution, Expense, PaymentRequest, Profile } from './types/database';
 
 type AdminTab = 'overview' | 'my-entries' | 'events' | 'members';
 type MemberTab = 'summary' | 'contributions' | 'expenses';
@@ -45,6 +47,7 @@ function MainApp() {
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [contributions, setContributions] = useState<Contribution[]>([]);
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -77,6 +80,7 @@ function MainApp() {
   const loadEventLedger = useCallback(async () => {
     if (!profile || !selectedEventId) {
       setContributions([]);
+      setPaymentRequests([]);
       setExpenses([]);
       return;
     }
@@ -84,11 +88,13 @@ function MainApp() {
     setDataError(null);
     try {
       const targetFilter = profile.role === 'super_admin' ? undefined : profile.id;
-      const [controRows, expenseRows] = await Promise.all([
+      const [controRows, requestRows, expenseRows] = await Promise.all([
         fetchContributions(selectedEventId, targetFilter),
+        fetchPaymentRequests(selectedEventId, targetFilter),
         fetchExpenses(selectedEventId, targetFilter),
       ]);
       setContributions(controRows);
+      setPaymentRequests(requestRows);
       setExpenses(expenseRows);
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Failed to load event entries.');
@@ -121,6 +127,11 @@ function MainApp() {
   const myContributions = useMemo(
     () => (profile ? contributions.filter((c) => c.user_id === profile.id) : []),
     [contributions, profile]
+  );
+
+  const myPaymentRequests = useMemo(
+    () => (profile ? paymentRequests.filter((r) => r.user_id === profile.id) : []),
+    [paymentRequests, profile]
   );
 
   const myExpenses = useMemo(
@@ -195,9 +206,9 @@ function MainApp() {
     return (
       <div className="min-h-dvh bg-canvas-outer flex items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center animate-pulse">
+          <IconBox variant="primary" size="lg" className="animate-pulse">
             <Crown className="w-6 h-6" />
-          </div>
+          </IconBox>
           <p className="text-sm font-semibold text-ink-muted">Loading AshtarLions...</p>
         </div>
       </div>
@@ -212,9 +223,9 @@ function MainApp() {
     return (
       <div className="min-h-dvh bg-canvas-outer flex justify-center">
         <div className="w-full max-w-md bg-surface min-h-dvh p-6 flex flex-col items-center justify-center text-center">
-          <div className="w-12 h-12 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center mb-3">
+          <IconBox variant="primary" size="lg" className="mb-3">
             <Crown className="w-6 h-6" />
-          </div>
+          </IconBox>
           <h2 className="text-base font-extrabold text-ink">Setting up your profile...</h2>
           <p className="text-xs text-ink-muted mt-1 leading-relaxed max-w-xs">
             If this persists, make sure <code className="font-mono">supabase/schema.sql</code> was
@@ -240,9 +251,9 @@ function MainApp() {
         <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-border px-4 pt-3 pb-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+              <IconBox variant="primary" size="sm" className="w-9 h-9">
                 <Crown className="w-5 h-5" />
-              </div>
+              </IconBox>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h1 className="text-sm font-extrabold text-ink truncate">AshtarLions</h1>
@@ -319,6 +330,7 @@ function MainApp() {
                     event={selectedEvent}
                     profiles={profiles}
                     contributions={contributions}
+                    paymentRequests={paymentRequests}
                     expenses={expenses}
                     onRefresh={refreshAll}
                   />
@@ -335,8 +347,10 @@ function MainApp() {
                     event={selectedEvent}
                     ownerProfile={profile}
                     contributions={myContributions}
+                    paymentRequests={myPaymentRequests}
                     expenses={myExpenses}
                     canEdit={true}
+                    isSuperAdminView={true}
                     onRefresh={loadEventLedger}
                   />
                 ) : (
@@ -375,6 +389,7 @@ function MainApp() {
               event={selectedEvent}
               ownerProfile={profile}
               contributions={myContributions}
+              paymentRequests={myPaymentRequests}
               expenses={myExpenses}
               canEdit={selectedEvent.status === 'active'}
               initialSection={

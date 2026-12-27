@@ -1,9 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, Copy, ExternalLink, QrCode } from 'lucide-react';
-import { Alert, BottomSheet, Button, Card, InputField, SelectField } from '../design-system';
-import { saveContribution } from '../lib/api';
+import {
+  Alert,
+  BottomSheet,
+  Button,
+  ButtonLink,
+  Card,
+  InputField,
+  SelectField,
+} from '../design-system';
+import { saveContribution, savePaymentRequest } from '../lib/api';
 import { formatINR, todayISO } from '../lib/format';
-import type { ApprovalStatus, Contribution, PaymentMode, Profile } from '../types/database';
+import type { Contribution, PaymentMode, PaymentRequest, Profile } from '../types/database';
 
 const UPI_ID = 'yamzaidi@ptyes';
 const UPI_PAYEE_NAME = 'SYED ABBAS MUTTAQI ZAIDI';
@@ -16,8 +24,9 @@ interface ContributionModalProps {
   targetUserId: string;
   defaultContributorName: string;
   memberOptions?: Profile[];
-  allowDirectApprove?: boolean;
-  editing: Contribution | null;
+  isAdminDirect?: boolean;
+  editingContribution?: Contribution | null;
+  editingRequest?: PaymentRequest | null;
   onSaved: () => Promise<void>;
 }
 
@@ -28,8 +37,9 @@ export function ContributionModal({
   targetUserId,
   defaultContributorName,
   memberOptions,
-  allowDirectApprove = false,
-  editing,
+  isAdminDirect = false,
+  editingContribution = null,
+  editingRequest = null,
   onSaved,
 }: ContributionModalProps) {
   const [step, setStep] = useState<'details' | 'qr'>('details');
@@ -38,7 +48,6 @@ export function ContributionModal({
   const [contributorName, setContributorName] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [transactionRef, setTransactionRef] = useState('');
-  const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('pending');
   const [contributedOn, setContributedOn] = useState(todayISO());
   const [note, setNote] = useState('');
   const [copied, setCopied] = useState(false);
@@ -50,15 +59,23 @@ export function ContributionModal({
     setStep('details');
     setCopied(false);
     setError(null);
-    if (editing) {
-      setSelectedUserId(editing.user_id);
-      setAmount(String(editing.amount));
-      setContributorName(editing.contributor_name || defaultContributorName);
-      setPaymentMode(editing.payment_mode || 'UPI');
-      setTransactionRef(editing.transaction_ref || '');
-      setApprovalStatus(editing.approval_status || 'pending');
-      setContributedOn(editing.contributed_on || todayISO());
-      setNote(editing.note || '');
+
+    if (editingContribution) {
+      setSelectedUserId(editingContribution.user_id);
+      setAmount(String(editingContribution.amount));
+      setContributorName(editingContribution.contributor_name || defaultContributorName);
+      setPaymentMode(editingContribution.payment_mode || 'UPI');
+      setTransactionRef(editingContribution.transaction_ref || '');
+      setContributedOn(editingContribution.contributed_on || todayISO());
+      setNote(editingContribution.note || '');
+    } else if (editingRequest) {
+      setSelectedUserId(editingRequest.user_id);
+      setAmount(String(editingRequest.amount));
+      setContributorName(editingRequest.contributor_name || defaultContributorName);
+      setPaymentMode(editingRequest.payment_mode || 'UPI');
+      setTransactionRef(editingRequest.transaction_ref || '');
+      setContributedOn(editingRequest.paid_on || todayISO());
+      setNote(editingRequest.note || '');
     } else {
       const initialMember = memberOptions?.[0];
       setSelectedUserId(initialMember?.id ?? targetUserId);
@@ -66,16 +83,23 @@ export function ContributionModal({
       setContributorName(initialMember?.name ?? defaultContributorName);
       setPaymentMode('UPI');
       setTransactionRef('');
-      setApprovalStatus(allowDirectApprove ? 'approved' : 'pending');
       setContributedOn(todayISO());
       setNote('');
     }
-  }, [open, editing, defaultContributorName, targetUserId, memberOptions, allowDirectApprove]);
+  }, [
+    open,
+    editingContribution,
+    editingRequest,
+    defaultContributorName,
+    targetUserId,
+    memberOptions,
+  ]);
 
   const numericAmount = Number(amount);
-  const canOpenQR = !allowDirectApprove && !editing;
+  const isEditing = Boolean(editingContribution || editingRequest);
+  const requiresQRStep = !isAdminDirect && !editingContribution;
 
-  const persistContribution = async (statusOverride?: ApprovalStatus) => {
+  const submitEntry = async () => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setError('Please enter a valid amount greater than 0.');
       return;
@@ -84,22 +108,36 @@ export function ContributionModal({
     setSaving(true);
     setError(null);
     try {
-      await saveContribution({
-        id: editing?.id,
-        event_id: eventId,
-        user_id: editing?.user_id ?? selectedUserId,
-        amount: numericAmount,
-        contributor_name: contributorName || defaultContributorName,
-        payment_mode: canOpenQR ? 'UPI' : paymentMode,
-        transaction_ref: transactionRef,
-        approval_status: allowDirectApprove ? (statusOverride ?? approvalStatus) : undefined,
-        note,
-        contributed_on: contributedOn,
-      });
+      if (isAdminDirect && !editingRequest) {
+        await saveContribution({
+          id: editingContribution?.id,
+          event_id: eventId,
+          user_id: editingContribution?.user_id ?? selectedUserId,
+          amount: numericAmount,
+          contributor_name: contributorName || defaultContributorName,
+          payment_mode: paymentMode,
+          transaction_ref: transactionRef,
+          note,
+          contributed_on: contributedOn,
+        });
+      } else {
+        await savePaymentRequest({
+          id: editingRequest?.id,
+          event_id: eventId,
+          user_id: editingRequest?.user_id ?? selectedUserId,
+          amount: numericAmount,
+          contributor_name: contributorName || defaultContributorName,
+          payment_mode: 'UPI',
+          transaction_ref: transactionRef,
+          note,
+          paid_on: contributedOn,
+        });
+      }
+
       await onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save contribution.');
+      setError(err instanceof Error ? err.message : 'Failed to save payment.');
     } finally {
       setSaving(false);
     }
@@ -113,12 +151,12 @@ export function ContributionModal({
     }
     setError(null);
 
-    if (canOpenQR) {
+    if (requiresQRStep && !editingRequest) {
       setStep('qr');
       return;
     }
 
-    await persistContribution();
+    await submitEntry();
   };
 
   const handleCopyUpi = async () => {
@@ -144,21 +182,25 @@ export function ContributionModal({
       title={
         step === 'qr'
           ? 'Scan & Pay via UPI'
-          : editing
+          : editingRequest
+          ? 'Edit Pending Payment'
+          : editingContribution
           ? 'Edit Contribution'
-          : 'Add Contribution'
+          : isAdminDirect
+          ? 'Record Contribution'
+          : 'Pay Contribution'
       }
       subtitle={
         step === 'qr'
-          ? 'Complete payment and submit for Super Admin approval'
-          : allowDirectApprove
-          ? 'Record or update a member contribution'
+          ? 'Complete payment and submit for Admin approval'
+          : isAdminDirect
+          ? 'Directly record an approved contribution for this event'
           : 'Enter amount first to open the payment QR code'
       }
     >
       {step === 'details' ? (
         <form onSubmit={handleDetailsSubmit} className="space-y-4">
-          {!editing && memberOptions && memberOptions.length > 0 && (
+          {!isEditing && memberOptions && memberOptions.length > 0 && (
             <SelectField
               label="Member"
               value={selectedUserId}
@@ -200,8 +242,8 @@ export function ContributionModal({
             onChange={(e) => setContributorName(e.target.value)}
           />
 
-          <div className={`grid ${allowDirectApprove ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
-            {allowDirectApprove && (
+          <div className={`grid ${isAdminDirect ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+            {isAdminDirect && (
               <SelectField
                 label="Mode"
                 value={paymentMode}
@@ -225,20 +267,7 @@ export function ContributionModal({
             />
           </div>
 
-          {allowDirectApprove && (
-            <SelectField
-              label="Approval Status"
-              value={approvalStatus}
-              onChange={(e) => setApprovalStatus(e.target.value as ApprovalStatus)}
-              className="min-h-[46px] text-sm font-medium"
-            >
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="rejected">Rejected</option>
-            </SelectField>
-          )}
-
-          {(editing || allowDirectApprove) && (
+          {(isEditing || isAdminDirect) && (
             <InputField
               label="UPI Ref / UTR (Optional)"
               type="text"
@@ -256,10 +285,11 @@ export function ContributionModal({
             onChange={(e) => setNote(e.target.value)}
           />
 
-          {canOpenQR && (
+          {requiresQRStep && !editingRequest && (
             <Alert variant="info" icon={<QrCode className="w-4 h-4 text-ink" />}>
-              Next step will open the official UPI QR code. After paying, your entry stays{' '}
-              <strong>Pending</strong> until the Super Admin approves it.
+              Next step opens the UPI QR code. After paying, your request stays{' '}
+              <strong>Pending</strong> and is recorded in your contributions only after Admin
+              approval.
             </Alert>
           )}
 
@@ -268,22 +298,22 @@ export function ContributionModal({
           <div className="space-y-2">
             <Button
               type="submit"
-              variant={canOpenQR ? 'primary' : 'positive'}
+              variant={requiresQRStep && !editingRequest ? 'primary' : 'positive'}
               size="lg"
               fullWidth
               disabled={saving}
-              icon={canOpenQR ? <QrCode className="w-4 h-4" /> : undefined}
+              icon={requiresQRStep && !editingRequest ? <QrCode className="w-4 h-4" /> : undefined}
             >
               {saving
                 ? 'Saving...'
-                : canOpenQR
+                : requiresQRStep && !editingRequest
                 ? 'Proceed to Pay (Show QR)'
-                : editing
-                ? 'Update Contribution'
+                : isEditing
+                ? 'Update Entry'
                 : 'Save Contribution'}
             </Button>
 
-            {editing && !allowDirectApprove && (
+            {editingRequest && (
               <Button
                 variant="outline"
                 size="md"
@@ -326,20 +356,28 @@ export function ContributionModal({
                 variant="secondary"
                 size="sm"
                 onClick={() => void handleCopyUpi()}
-                icon={copied ? <Check className="w-3.5 h-3.5 text-positive" /> : <Copy className="w-3.5 h-3.5" />}
+                icon={
+                  copied ? (
+                    <Check className="w-3.5 h-3.5 text-positive" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )
+                }
               >
                 {copied ? 'Copied' : 'Copy UPI'}
               </Button>
             </div>
           </Card>
 
-          <a
+          <ButtonLink
             href={upiDeepLink}
-            className="w-full min-h-[44px] rounded-2xl border border-border bg-surface text-ink text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-canvas transition"
+            variant="outline"
+            size="md"
+            fullWidth
+            icon={<ExternalLink className="w-3.5 h-3.5" />}
           >
-            <ExternalLink className="w-3.5 h-3.5" />
             Open UPI App on This Phone
-          </a>
+          </ButtonLink>
 
           <InputField
             label="UPI Transaction ID / UTR (Optional)"
@@ -350,8 +388,8 @@ export function ContributionModal({
           />
 
           <Alert variant="neutral">
-            Payment status will remain <strong>Pending</strong> until the Super Admin verifies and
-            approves it.
+            Status stays <strong>Pending</strong>. Your contribution will be recorded for this event
+            only after the Super Admin approves it.
           </Alert>
 
           {error && <Alert variant="error">{error}</Alert>}
@@ -370,7 +408,7 @@ export function ContributionModal({
               variant="positive"
               size="lg"
               disabled={saving}
-              onClick={() => void persistContribution('pending')}
+              onClick={() => void submitEntry()}
               className="col-span-2"
             >
               {saving ? 'Submitting...' : 'I Have Paid'}

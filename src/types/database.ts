@@ -53,6 +53,23 @@ export interface Contribution {
   created_at: string;
 }
 
+export interface PaymentRequest {
+  id: string;
+  event_id: string;
+  user_id: string;
+  amount: number;
+  contributor_name: string;
+  payment_mode: PaymentMode;
+  transaction_ref: string;
+  note: string;
+  paid_on: string;
+  status: ApprovalStatus;
+  contribution_id: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
 export interface Expense {
   id: string;
   event_id: string;

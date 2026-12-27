@@ -1,14 +1,7 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'positive' | 'ghost';
 export type ButtonSize = 'sm' | 'md' | 'lg';
-
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  fullWidth?: boolean;
-  icon?: ReactNode;
-}
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-primary-foreground hover:bg-primary-hover shadow-sm',
@@ -24,6 +17,13 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   md: 'min-h-[46px] px-4 text-sm rounded-2xl',
   lg: 'min-h-[50px] px-5 text-sm rounded-2xl',
 };
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  fullWidth?: boolean;
+  icon?: ReactNode;
+}
 
 export function Button({
   variant = 'primary',
@@ -44,6 +44,33 @@ export function Button({
       {icon}
       {children}
     </button>
+  );
+}
+
+interface ButtonLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  fullWidth?: boolean;
+  icon?: ReactNode;
+}
+
+export function ButtonLink({
+  variant = 'outline',
+  size = 'md',
+  fullWidth = false,
+  icon,
+  children,
+  className = '',
+  ...props
+}: ButtonLinkProps) {
+  return (
+    <a
+      className={`inline-flex items-center justify-center gap-1.5 font-bold transition active:scale-[0.99] ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
+      {...props}
+    >
+      {icon}
+      {children}
+    </a>
   );
 }
 

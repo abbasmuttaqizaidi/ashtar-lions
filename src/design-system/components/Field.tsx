@@ -93,3 +93,22 @@ export function SelectField({
     </div>
   );
 }
+
+interface CheckboxFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  label: string;
+}
+
+export function CheckboxField({ label, className = '', ...props }: CheckboxFieldProps) {
+  return (
+    <label
+      className={`flex items-center gap-2.5 pt-1 text-xs font-semibold text-ink cursor-pointer select-none ${className}`}
+    >
+      <input
+        type="checkbox"
+        className="w-4 h-4 rounded border-border accent-primary"
+        {...props}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}

@@ -5,6 +5,7 @@ import type {
   Contribution,
   Expense,
   PaymentMode,
+  PaymentRequest,
   Profile,
   UserRole,
 } from '../types/database';
@@ -120,24 +121,20 @@ export async function saveContribution(input: {
   contributor_name: string;
   payment_mode: PaymentMode;
   transaction_ref?: string;
-  approval_status?: ApprovalStatus;
   note: string;
   contributed_on: string;
 }): Promise<void> {
-  const payload: Record<string, unknown> = {
+  const payload = {
     event_id: input.event_id,
     user_id: input.user_id,
     amount: input.amount,
     contributor_name: input.contributor_name.trim(),
     payment_mode: input.payment_mode,
     transaction_ref: (input.transaction_ref ?? '').trim(),
+    approval_status: 'approved' as const,
     note: input.note.trim(),
     contributed_on: input.contributed_on,
   };
-
-  if (input.approval_status) {
-    payload.approval_status = input.approval_status;
-  }
 
   if (input.id) {
     const { error } = await supabase.from('contributions').update(payload).eq('id', input.id);
@@ -148,12 +145,71 @@ export async function saveContribution(input: {
   }
 }
 
-export async function reviewContribution(
-  contributionId: string,
+export async function fetchPaymentRequests(
+  eventId: string,
+  userId?: string
+): Promise<PaymentRequest[]> {
+  let query = supabase
+    .from('payment_requests')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('paid_on', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (userId) {
+    query = query.eq('user_id', userId);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as PaymentRequest[]).map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+export async function savePaymentRequest(input: {
+  id?: string;
+  event_id: string;
+  user_id: string;
+  amount: number;
+  contributor_name: string;
+  payment_mode: PaymentMode;
+  transaction_ref?: string;
+  note: string;
+  paid_on: string;
+}): Promise<void> {
+  const payload = {
+    event_id: input.event_id,
+    user_id: input.user_id,
+    amount: input.amount,
+    contributor_name: input.contributor_name.trim(),
+    payment_mode: input.payment_mode,
+    transaction_ref: (input.transaction_ref ?? '').trim(),
+    note: input.note.trim(),
+    paid_on: input.paid_on,
+  };
+
+  if (input.id) {
+    const { error } = await supabase.from('payment_requests').update(payload).eq('id', input.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from('payment_requests').insert(payload);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deletePaymentRequest(id: string): Promise<void> {
+  const { error } = await supabase.from('payment_requests').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function reviewPaymentRequest(
+  requestId: string,
   status: ApprovalStatus
 ): Promise<void> {
-  const { error } = await supabase.rpc('review_contribution', {
-    target_contribution_id: contributionId,
+  const { error } = await supabase.rpc('review_payment_request', {
+    target_request_id: requestId,
     new_status: status,
   });
   if (error) throw new Error(error.message);

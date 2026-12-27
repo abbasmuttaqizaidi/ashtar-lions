@@ -31,16 +31,14 @@ create table if not exists ashtar_lions.annual_events (
   constraint chk_al_event_dates check (end_date is null or start_date is null or end_date >= start_date)
 );
 
--- Migration safety if columns didn't exist on an earlier version
 alter table ashtar_lions.annual_events add column if not exists start_date date;
 alter table ashtar_lions.annual_events add column if not exists end_date date;
 
--- Enforce at most ONE active ("current") event at a time
 create unique index if not exists idx_al_single_active_event
   on ashtar_lions.annual_events ((true))
   where status = 'active';
 
--- 3. Contributions table (defaults to 'pending' until Super Admin approves)
+-- 3. Contributions table (ONLY Admin-approved / recorded payments live here)
 create table if not exists ashtar_lions.contributions (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
@@ -49,7 +47,7 @@ create table if not exists ashtar_lions.contributions (
   contributor_name text not null default '',
   payment_mode text not null default 'UPI' check (payment_mode in ('Cash', 'UPI', 'Bank Transfer', 'Other')),
   transaction_ref text not null default '',
-  approval_status text not null default 'pending' check (approval_status in ('pending', 'approved', 'rejected')),
+  approval_status text not null default 'approved' check (approval_status in ('pending', 'approved', 'rejected')),
   reviewed_by uuid references ashtar_lions.profiles(id) on delete set null,
   reviewed_at timestamptz,
   note text default '',
@@ -57,26 +55,31 @@ create table if not exists ashtar_lions.contributions (
   created_at timestamptz not null default now()
 );
 
--- Migration safety if columns didn't exist on an earlier version
 alter table ashtar_lions.contributions add column if not exists transaction_ref text not null default '';
-alter table ashtar_lions.contributions add column if not exists approval_status text not null default 'pending';
+alter table ashtar_lions.contributions add column if not exists approval_status text not null default 'approved';
 alter table ashtar_lions.contributions add column if not exists reviewed_by uuid references ashtar_lions.profiles(id) on delete set null;
 alter table ashtar_lions.contributions add column if not exists reviewed_at timestamptz;
 
-do $$
-begin
-  if not exists (
-    select 1 from pg_constraint
-    where conname = 'chk_al_contributions_approval_status'
-      and conrelid = 'ashtar_lions.contributions'::regclass
-  ) then
-    alter table ashtar_lions.contributions
-      add constraint chk_al_contributions_approval_status
-      check (approval_status in ('pending', 'approved', 'rejected'));
-  end if;
-end $$;
+-- 4. Payment Requests table (Pending / Rejected QR submissions BEFORE Admin approval)
+-- A payment is ONLY recorded in ashtar_lions.contributions after Super Admin approves it.
+create table if not exists ashtar_lions.payment_requests (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
+  user_id uuid not null references ashtar_lions.profiles(id) on delete cascade,
+  amount numeric(12, 2) not null check (amount > 0),
+  contributor_name text not null default '',
+  payment_mode text not null default 'UPI' check (payment_mode in ('Cash', 'UPI', 'Bank Transfer', 'Other')),
+  transaction_ref text not null default '',
+  note text default '',
+  paid_on date not null default current_date,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  contribution_id uuid references ashtar_lions.contributions(id) on delete set null,
+  reviewed_by uuid references ashtar_lions.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
 
--- 4. Expenses table
+-- 5. Expenses table
 create table if not exists ashtar_lions.expenses (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
@@ -96,13 +99,13 @@ grant select, insert, update, delete on all tables in schema ashtar_lions to aut
 -- Indexes for fast event + user queries
 create index if not exists idx_al_annual_events_year on ashtar_lions.annual_events (event_year desc, created_at desc);
 create index if not exists idx_al_contributions_event_user on ashtar_lions.contributions (event_id, user_id, contributed_on desc);
+create index if not exists idx_al_payment_requests_event_user on ashtar_lions.payment_requests (event_id, user_id, paid_on desc);
 create index if not exists idx_al_expenses_event_user on ashtar_lions.expenses (event_id, user_id, spent_on desc);
 
 -- ============================================================================
 -- Helper Functions & Triggers
 -- ============================================================================
 
--- Check whether the current authenticated user is a Super Admin
 create or replace function ashtar_lions.is_super_admin()
 returns boolean
 language sql
@@ -120,7 +123,6 @@ $$;
 
 grant execute on function ashtar_lions.is_super_admin() to authenticated;
 
--- Create or fetch the AshtarLions profile on first Google OAuth login.
 create or replace function ashtar_lions.ensure_oauth_profile()
 returns ashtar_lions.profiles
 language plpgsql
@@ -191,7 +193,6 @@ $$;
 
 grant execute on function ashtar_lions.ensure_oauth_profile() to authenticated;
 
--- Atomically set which single annual event is currently active (or NULL to deactivate all)
 create or replace function ashtar_lions.set_active_event(target_event_id uuid)
 returns void
 language plpgsql
@@ -218,7 +219,6 @@ $$;
 
 grant execute on function ashtar_lions.set_active_event(uuid) to authenticated;
 
--- Allow Super Admin to promote or demote members safely
 create or replace function ashtar_lions.set_member_role(target_user_id uuid, new_role text)
 returns void
 language plpgsql
@@ -251,34 +251,92 @@ $$;
 
 grant execute on function ashtar_lions.set_member_role(uuid, text) to authenticated;
 
--- Super Admin approval / rejection RPC for contributions
-create or replace function ashtar_lions.review_contribution(target_contribution_id uuid, new_status text)
+-- Review a payment request: ONLY upon 'approved' does it record into ashtar_lions.contributions
+-- for that specific user and specific event.
+create or replace function ashtar_lions.review_payment_request(target_request_id uuid, new_status text)
 returns void
 language plpgsql
 security definer
 set search_path = ashtar_lions, public
 as $$
+declare
+  req ashtar_lions.payment_requests;
+  new_contrib_id uuid;
 begin
   if not ashtar_lions.is_super_admin() then
-    raise exception 'Only Super Admin can approve or reject contributions.';
+    raise exception 'Only Super Admin can approve or reject payment requests.';
   end if;
 
   if new_status not in ('pending', 'approved', 'rejected') then
-    raise exception 'Invalid approval status: %', new_status;
+    raise exception 'Invalid status: %', new_status;
   end if;
 
-  update ashtar_lions.contributions
-  set approval_status = new_status,
-      reviewed_by = auth.uid(),
-      reviewed_at = now()
-  where id = target_contribution_id;
+  select * into req
+  from ashtar_lions.payment_requests
+  where id = target_request_id
+  for update;
+
+  if not found then
+    raise exception 'Payment request not found.';
+  end if;
+
+  if new_status = 'approved' then
+    if req.contribution_id is null then
+      insert into ashtar_lions.contributions (
+        event_id,
+        user_id,
+        amount,
+        contributor_name,
+        payment_mode,
+        transaction_ref,
+        approval_status,
+        reviewed_by,
+        reviewed_at,
+        note,
+        contributed_on
+      ) values (
+        req.event_id,
+        req.user_id,
+        req.amount,
+        req.contributor_name,
+        req.payment_mode,
+        req.transaction_ref,
+        'approved',
+        auth.uid(),
+        now(),
+        req.note,
+        req.paid_on
+      )
+      returning id into new_contrib_id;
+    else
+      new_contrib_id := req.contribution_id;
+    end if;
+
+    update ashtar_lions.payment_requests
+    set status = 'approved',
+        contribution_id = new_contrib_id,
+        reviewed_by = auth.uid(),
+        reviewed_at = now()
+    where id = target_request_id;
+  else
+    if req.contribution_id is not null then
+      delete from ashtar_lions.contributions where id = req.contribution_id;
+    end if;
+
+    update ashtar_lions.payment_requests
+    set status = new_status,
+        contribution_id = null,
+        reviewed_by = auth.uid(),
+        reviewed_at = now()
+    where id = target_request_id;
+  end if;
 end;
 $$;
 
-grant execute on function ashtar_lions.review_contribution(uuid, text) to authenticated;
+grant execute on function ashtar_lions.review_payment_request(uuid, text) to authenticated;
 
--- Force non-admin inserts to 'pending' and block members from changing approval_status
-create or replace function ashtar_lions.guard_contribution_approval()
+-- Guard payment_requests so members can only submit 'pending' and cannot self-approve
+create or replace function ashtar_lions.guard_payment_request_status()
 returns trigger
 language plpgsql
 security definer
@@ -287,37 +345,37 @@ as $$
 begin
   if not ashtar_lions.is_super_admin() then
     if tg_op = 'INSERT' then
-      new.approval_status := 'pending';
+      new.status := 'pending';
+      new.contribution_id := null;
       new.reviewed_by := null;
       new.reviewed_at := null;
     elsif tg_op = 'UPDATE' then
-      if new.approval_status is distinct from old.approval_status then
-        raise exception 'Only Super Admin can change payment approval status.';
+      if new.status is distinct from old.status then
+        raise exception 'Only Super Admin can approve or reject payments.';
       end if;
-      -- Editing a rejected entry moves it back to pending review
-      if old.approval_status = 'rejected' then
-        new.approval_status := 'pending';
+      if old.status = 'rejected' then
+        new.status := 'pending';
         new.reviewed_by := null;
         new.reviewed_at := null;
       end if;
     end if;
-  elsif tg_op = 'INSERT' and new.approval_status = 'approved' and new.reviewed_by is null then
-    new.reviewed_by := auth.uid();
-    new.reviewed_at := now();
   end if;
   return new;
 end;
 $$;
 
-drop trigger if exists trg_guard_contribution_approval on ashtar_lions.contributions;
-create trigger trg_guard_contribution_approval
-  before insert or update on ashtar_lions.contributions
-  for each row execute function ashtar_lions.guard_contribution_approval();
+drop trigger if exists trg_guard_payment_request_status on ashtar_lions.payment_requests;
+create trigger trg_guard_payment_request_status
+  before insert or update on ashtar_lions.payment_requests
+  for each row execute function ashtar_lions.guard_payment_request_status();
 
--- Clean up legacy username-signup trigger if present
+-- Clean up legacy triggers/functions if present
 drop trigger if exists on_ashtar_lions_auth_user_created on auth.users;
+drop trigger if exists trg_guard_contribution_approval on ashtar_lions.contributions;
 drop function if exists ashtar_lions.handle_new_user();
 drop function if exists ashtar_lions.is_username_available(text);
+drop function if exists ashtar_lions.guard_contribution_approval();
+drop function if exists ashtar_lions.review_contribution(uuid, text);
 
 -- Prevent secondary users from escalating their own role via direct updates
 create or replace function ashtar_lions.guard_profile_role_update()
@@ -346,6 +404,7 @@ create trigger trg_guard_profile_role_update
 alter table ashtar_lions.profiles enable row level security;
 alter table ashtar_lions.annual_events enable row level security;
 alter table ashtar_lions.contributions enable row level security;
+alter table ashtar_lions.payment_requests enable row level security;
 alter table ashtar_lions.expenses enable row level security;
 
 drop policy if exists "profiles_select_own_or_admin" on ashtar_lions.profiles;
@@ -359,7 +418,6 @@ create policy "profiles_update_own_or_admin"
   using (id = auth.uid() or ashtar_lions.is_super_admin())
   with check (id = auth.uid() or ashtar_lions.is_super_admin());
 
--- Annual Events: Members ONLY see the currently active event; Super Admin sees all events
 drop policy if exists "events_select_authenticated" on ashtar_lions.annual_events;
 create policy "events_select_authenticated"
   on ashtar_lions.annual_events for select
@@ -384,6 +442,8 @@ create policy "events_delete_admin"
   on ashtar_lions.annual_events for delete
   using (ashtar_lions.is_super_admin());
 
+-- Contributions: Members can ONLY read their own recorded/approved payments.
+-- ONLY Super Admin (or review_payment_request RPC) can insert/update/delete.
 drop policy if exists "contributions_select_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_select_own_or_admin"
   on ashtar_lions.contributions for select
@@ -392,6 +452,28 @@ create policy "contributions_select_own_or_admin"
 drop policy if exists "contributions_insert_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_insert_own_or_admin"
   on ashtar_lions.contributions for insert
+  with check (ashtar_lions.is_super_admin());
+
+drop policy if exists "contributions_update_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_update_own_or_admin"
+  on ashtar_lions.contributions for update
+  using (ashtar_lions.is_super_admin())
+  with check (ashtar_lions.is_super_admin());
+
+drop policy if exists "contributions_delete_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_delete_own_or_admin"
+  on ashtar_lions.contributions for delete
+  using (ashtar_lions.is_super_admin());
+
+-- Payment Requests: Members submit & edit/cancel their own non-approved requests; Super Admin sees & reviews all
+drop policy if exists "payment_requests_select_own_or_admin" on ashtar_lions.payment_requests;
+create policy "payment_requests_select_own_or_admin"
+  on ashtar_lions.payment_requests for select
+  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+
+drop policy if exists "payment_requests_insert_own_or_admin" on ashtar_lions.payment_requests;
+create policy "payment_requests_insert_own_or_admin"
+  on ashtar_lions.payment_requests for insert
   with check (
     ashtar_lions.is_super_admin()
     or (
@@ -403,14 +485,14 @@ create policy "contributions_insert_own_or_admin"
     )
   );
 
-drop policy if exists "contributions_update_own_or_admin" on ashtar_lions.contributions;
-create policy "contributions_update_own_or_admin"
-  on ashtar_lions.contributions for update
+drop policy if exists "payment_requests_update_own_or_admin" on ashtar_lions.payment_requests;
+create policy "payment_requests_update_own_or_admin"
+  on ashtar_lions.payment_requests for update
   using (
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
-      and approval_status <> 'approved'
+      and status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
@@ -421,7 +503,7 @@ create policy "contributions_update_own_or_admin"
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
-      and approval_status <> 'approved'
+      and status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
@@ -429,14 +511,14 @@ create policy "contributions_update_own_or_admin"
     )
   );
 
-drop policy if exists "contributions_delete_own_or_admin" on ashtar_lions.contributions;
-create policy "contributions_delete_own_or_admin"
-  on ashtar_lions.contributions for delete
+drop policy if exists "payment_requests_delete_own_or_admin" on ashtar_lions.payment_requests;
+create policy "payment_requests_delete_own_or_admin"
+  on ashtar_lions.payment_requests for delete
   using (
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
-      and approval_status <> 'approved'
+      and status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
@@ -444,6 +526,7 @@ create policy "contributions_delete_own_or_admin"
     )
   );
 
+-- Expenses
 drop policy if exists "expenses_select_own_or_admin" on ashtar_lions.expenses;
 create policy "expenses_select_own_or_admin"
   on ashtar_lions.expenses for select

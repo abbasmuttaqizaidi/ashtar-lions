@@ -19,12 +19,18 @@ import {
   Card,
   ConfirmInline,
   EmptyState,
+  IconBox,
   IconButton,
   ProgressBar,
   SegmentedTabs,
   StatBox,
 } from '../design-system';
-import { deleteContribution, deleteExpense, reviewContribution } from '../lib/api';
+import {
+  deleteContribution,
+  deleteExpense,
+  deletePaymentRequest,
+  reviewPaymentRequest,
+} from '../lib/api';
 import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
 import {
   EXPENSE_CATEGORIES,
@@ -32,6 +38,7 @@ import {
   type ApprovalStatus,
   type Contribution,
   type Expense,
+  type PaymentRequest,
   type Profile,
 } from '../types/database';
 import { ContributionModal } from './ContributionModal';
@@ -43,6 +50,7 @@ interface PersonalHisabViewProps {
   event: AnnualEvent;
   ownerProfile: Profile;
   contributions: Contribution[];
+  paymentRequests: PaymentRequest[];
   expenses: Expense[];
   canEdit: boolean;
   isSuperAdminView?: boolean;
@@ -59,6 +67,7 @@ export function PersonalHisabView({
   event,
   ownerProfile,
   contributions,
+  paymentRequests,
   expenses,
   canEdit,
   isSuperAdminView = false,
@@ -70,6 +79,7 @@ export function PersonalHisabView({
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
+  const [editingRequest, setEditingRequest] = useState<PaymentRequest | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -79,28 +89,31 @@ export function PersonalHisabView({
 
   const activeSection = hideSectionTabs ? initialSection : section;
 
+  const openRequests = useMemo(
+    () => paymentRequests.filter((r) => r.status !== 'approved'),
+    [paymentRequests]
+  );
+
+  const pendingRequests = useMemo(
+    () => paymentRequests.filter((r) => r.status === 'pending'),
+    [paymentRequests]
+  );
+
   const totals = useMemo(() => {
-    const approvedContro = contributions
-      .filter((c) => c.approval_status === 'approved')
-      .reduce((sum, item) => sum + item.amount, 0);
-    const pendingContro = contributions
-      .filter((c) => c.approval_status === 'pending')
-      .reduce((sum, item) => sum + item.amount, 0);
-    const approvedCount = contributions.filter((c) => c.approval_status === 'approved').length;
-    const pendingCount = contributions.filter((c) => c.approval_status === 'pending').length;
+    const totalContro = contributions.reduce((sum, item) => sum + item.amount, 0);
+    const pendingAmount = pendingRequests.reduce((sum, item) => sum + item.amount, 0);
     const totalSpent = expenses.reduce((sum, item) => sum + item.amount, 0);
-    const balance = approvedContro - totalSpent;
-    const spentPct = approvedContro > 0 ? Math.round((totalSpent / approvedContro) * 100) : 0;
+    const balance = totalContro - totalSpent;
+    const spentPct = totalContro > 0 ? Math.round((totalSpent / totalContro) * 100) : 0;
     return {
-      approvedContro,
-      pendingContro,
-      approvedCount,
-      pendingCount,
+      totalContro,
+      pendingAmount,
+      pendingCount: pendingRequests.length,
       totalSpent,
       balance,
       spentPct,
     };
-  }, [contributions, expenses]);
+  }, [contributions, pendingRequests, expenses]);
 
   const filteredExpenses = useMemo(() => {
     if (categoryFilter === 'All') return expenses;
@@ -143,20 +156,34 @@ export function PersonalHisabView({
       setConfirmDeleteId(null);
       await onRefresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to delete entry.');
+      setActionError(err instanceof Error ? err.message : 'Failed to delete contribution.');
     } finally {
       setDeletingId(null);
     }
   };
 
-  const handleReviewContro = async (id: string, status: ApprovalStatus) => {
+  const handleDeleteRequest = async (id: string) => {
+    setDeletingId(id);
+    setActionError(null);
+    try {
+      await deletePaymentRequest(id);
+      setConfirmDeleteId(null);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete payment request.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleReviewRequest = async (id: string, status: ApprovalStatus) => {
     setReviewingId(id);
     setActionError(null);
     try {
-      await reviewContribution(id, status);
+      await reviewPaymentRequest(id, status);
       await onRefresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update payment status.');
+      setActionError(err instanceof Error ? err.message : 'Failed to review payment request.');
     } finally {
       setReviewingId(null);
     }
@@ -212,21 +239,21 @@ export function PersonalHisabView({
         {activeSection === 'contro' && (
           <>
             <div className="mb-4">
-              <p className="text-xs text-slate-400 font-medium">Approved Contributions</p>
+              <p className="text-xs text-slate-400 font-medium">Recorded Contributions</p>
               <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
-                {formatINR(totals.approvedContro)}
+                {formatINR(totals.totalContro)}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <StatBox
-                label="Approved"
-                value={String(totals.approvedCount)}
+                label="Recorded"
+                value={String(contributions.length)}
                 icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
                 tone="positive"
               />
               <StatBox
                 label={`Pending (${totals.pendingCount})`}
-                value={formatINR(totals.pendingContro)}
+                value={formatINR(totals.pendingAmount)}
                 icon={<Clock className="w-3.5 h-3.5" />}
                 tone="neutral"
               />
@@ -251,11 +278,7 @@ export function PersonalHisabView({
                 icon={<ArrowUpRight className="w-3.5 h-3.5" />}
                 tone="negative"
               />
-              <StatBox
-                label="Categories"
-                value={String(usedCategoriesCount)}
-                tone="neutral"
-              />
+              <StatBox label="Categories" value={String(usedCategoriesCount)} tone="neutral" />
             </div>
           </>
         )}
@@ -264,7 +287,7 @@ export function PersonalHisabView({
           <>
             <div className="mb-4">
               <p className="text-xs text-slate-400 font-medium">
-                {isOverspent ? 'Overspent By' : 'Remaining Balance (Approved)'}
+                {isOverspent ? 'Overspent By' : 'Remaining Balance'}
               </p>
               <p
                 className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
@@ -287,8 +310,8 @@ export function PersonalHisabView({
 
             <div className="grid grid-cols-2 gap-2.5">
               <StatBox
-                label="Approved Contro"
-                value={formatINR(totals.approvedContro)}
+                label="Total Contributed"
+                value={formatINR(totals.totalContro)}
                 icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
                 tone="positive"
               />
@@ -305,9 +328,9 @@ export function PersonalHisabView({
 
       {activeSection !== 'expenses' && totals.pendingCount > 0 && (
         <Alert variant="neutral" icon={<Clock className="w-4 h-4 text-ink" />}>
-          <strong>{formatINR(totals.pendingContro)}</strong> ({totals.pendingCount} payment
-          {totals.pendingCount > 1 ? 's' : ''}) pending Super Admin approval. Balance updates once
-          approved.
+          <strong>{formatINR(totals.pendingAmount)}</strong> ({totals.pendingCount} payment
+          {totals.pendingCount > 1 ? 's' : ''}) pending Admin approval. It will be recorded in
+          contributions once approved.
         </Alert>
       )}
 
@@ -325,6 +348,7 @@ export function PersonalHisabView({
           icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
           onClick={() => {
             setEditingContro(null);
+            setEditingRequest(null);
             setControModalOpen(true);
           }}
         >
@@ -355,6 +379,7 @@ export function PersonalHisabView({
             icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
             onClick={() => {
               setEditingContro(null);
+              setEditingRequest(null);
               setControModalOpen(true);
             }}
           >
@@ -382,7 +407,11 @@ export function PersonalHisabView({
           onChange={setSection}
           options={[
             { value: 'all', label: `All (${contributions.length + expenses.length})` },
-            { value: 'contro', label: `Contributions (${contributions.length})`, activeTone: 'positive' },
+            {
+              value: 'contro',
+              label: `Contributions (${contributions.length})`,
+              activeTone: 'positive',
+            },
             { value: 'expenses', label: `Expenses (${expenses.length})`, activeTone: 'negative' },
           ]}
         />
@@ -404,41 +433,76 @@ export function PersonalHisabView({
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="space-y-4">
         {activeSection === 'contro' && (
           <>
-            {contributions.length === 0 ? (
-              <EmptyState
-                icon={<Wallet className="w-6 h-6 text-positive" />}
-                title="No contributions added yet"
-                description="Tap 'Add Contribution' to pay via UPI QR and submit your payment for admin approval."
-              />
-            ) : (
-              contributions.map((item) => (
-                <ContributionRow
-                  key={item.id}
-                  item={item}
-                  canEdit={canEdit && (isSuperAdminView || item.approval_status !== 'approved')}
-                  canReview={isSuperAdminView}
-                  reviewing={reviewingId === item.id}
-                  onReview={(status) => handleReviewContro(item.id, status)}
-                  confirmDelete={confirmDeleteId === item.id}
-                  deleting={deletingId === item.id}
-                  onRequestDelete={() => setConfirmDeleteId(item.id)}
-                  onCancelDelete={() => setConfirmDeleteId(null)}
-                  onConfirmDelete={() => handleDeleteContro(item.id)}
-                  onEdit={() => {
-                    setEditingContro(item);
-                    setControModalOpen(true);
-                  }}
-                />
-              ))
+            {openRequests.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  Payment Requests ({openRequests.length})
+                </h3>
+                {openRequests.map((req) => (
+                  <PaymentRequestRow
+                    key={req.id}
+                    item={req}
+                    canEdit={canEdit}
+                    canReview={isSuperAdminView}
+                    reviewing={reviewingId === req.id}
+                    onReview={(status) => handleReviewRequest(req.id, status)}
+                    confirmDelete={confirmDeleteId === `req-${req.id}`}
+                    deleting={deletingId === req.id}
+                    onRequestDelete={() => setConfirmDeleteId(`req-${req.id}`)}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={() => handleDeleteRequest(req.id)}
+                    onEdit={() => {
+                      setEditingContro(null);
+                      setEditingRequest(req);
+                      setControModalOpen(true);
+                    }}
+                  />
+                ))}
+              </div>
             )}
+
+            <div className="space-y-2.5">
+              {openRequests.length > 0 && (
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5" />
+                  Recorded Contributions ({contributions.length})
+                </h3>
+              )}
+              {contributions.length === 0 ? (
+                <EmptyState
+                  icon={<Wallet className="w-6 h-6 text-positive" />}
+                  title="No recorded contributions yet"
+                  description="Tap 'Add Contribution' to pay via UPI QR. Payments appear here once approved by the Super Admin."
+                />
+              ) : (
+                contributions.map((item) => (
+                  <ContributionRow
+                    key={item.id}
+                    item={item}
+                    canEdit={canEdit && isSuperAdminView}
+                    confirmDelete={confirmDeleteId === `c-${item.id}`}
+                    deleting={deletingId === item.id}
+                    onRequestDelete={() => setConfirmDeleteId(`c-${item.id}`)}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={() => handleDeleteContro(item.id)}
+                    onEdit={() => {
+                      setEditingRequest(null);
+                      setEditingContro(item);
+                      setControModalOpen(true);
+                    }}
+                  />
+                ))
+              )}
+            </div>
           </>
         )}
 
         {activeSection === 'expenses' && (
-          <>
+          <div className="space-y-2.5">
             {filteredExpenses.length === 0 ? (
               <EmptyState
                 icon={<Receipt className="w-6 h-6 text-negative" />}
@@ -455,9 +519,9 @@ export function PersonalHisabView({
                   key={item.id}
                   item={item}
                   canEdit={canEdit}
-                  confirmDelete={confirmDeleteId === item.id}
+                  confirmDelete={confirmDeleteId === `e-${item.id}`}
                   deleting={deletingId === item.id}
-                  onRequestDelete={() => setConfirmDeleteId(item.id)}
+                  onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
                   onCancelDelete={() => setConfirmDeleteId(null)}
                   onConfirmDelete={() => handleDeleteExpense(item.id)}
                   onEdit={() => {
@@ -467,57 +531,84 @@ export function PersonalHisabView({
                 />
               ))
             )}
-          </>
+          </div>
         )}
 
         {activeSection === 'all' && (
           <>
-            {timeline.length === 0 ? (
-              <EmptyState
-                icon={<Wallet className="w-6 h-6 text-ink" />}
-                title="No entries for this event yet"
-                description="Start by adding your Contribution via UPI QR, then list every Expense you make from it."
-              />
-            ) : (
-              timeline.map((entry) =>
-                entry.kind === 'contro' ? (
-                  <ContributionRow
-                    key={`c-${entry.data.id}`}
-                    item={entry.data}
-                    canEdit={
-                      canEdit && (isSuperAdminView || entry.data.approval_status !== 'approved')
-                    }
+            {openRequests.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  Pending Payment Requests ({openRequests.length})
+                </h3>
+                {openRequests.map((req) => (
+                  <PaymentRequestRow
+                    key={req.id}
+                    item={req}
+                    canEdit={canEdit}
                     canReview={isSuperAdminView}
-                    reviewing={reviewingId === entry.data.id}
-                    onReview={(status) => handleReviewContro(entry.data.id, status)}
-                    confirmDelete={confirmDeleteId === entry.data.id}
-                    deleting={deletingId === entry.data.id}
-                    onRequestDelete={() => setConfirmDeleteId(entry.data.id)}
+                    reviewing={reviewingId === req.id}
+                    onReview={(status) => handleReviewRequest(req.id, status)}
+                    confirmDelete={confirmDeleteId === `req-${req.id}`}
+                    deleting={deletingId === req.id}
+                    onRequestDelete={() => setConfirmDeleteId(`req-${req.id}`)}
                     onCancelDelete={() => setConfirmDeleteId(null)}
-                    onConfirmDelete={() => handleDeleteContro(entry.data.id)}
+                    onConfirmDelete={() => handleDeleteRequest(req.id)}
                     onEdit={() => {
-                      setEditingContro(entry.data);
+                      setEditingContro(null);
+                      setEditingRequest(req);
                       setControModalOpen(true);
                     }}
                   />
-                ) : (
-                  <ExpenseRow
-                    key={`e-${entry.data.id}`}
-                    item={entry.data}
-                    canEdit={canEdit}
-                    confirmDelete={confirmDeleteId === entry.data.id}
-                    deleting={deletingId === entry.data.id}
-                    onRequestDelete={() => setConfirmDeleteId(entry.data.id)}
-                    onCancelDelete={() => setConfirmDeleteId(null)}
-                    onConfirmDelete={() => handleDeleteExpense(entry.data.id)}
-                    onEdit={() => {
-                      setEditingExpense(entry.data);
-                      setExpenseModalOpen(true);
-                    }}
-                  />
-                )
-              )
+                ))}
+              </div>
             )}
+
+            <div className="space-y-2.5">
+              {timeline.length === 0 ? (
+                <EmptyState
+                  icon={<Wallet className="w-6 h-6 text-ink" />}
+                  title="No recorded entries for this event yet"
+                  description="Contributions appear here after Admin approval. You can also list your Expenses."
+                />
+              ) : (
+                timeline.map((entry) =>
+                  entry.kind === 'contro' ? (
+                    <ContributionRow
+                      key={`c-${entry.data.id}`}
+                      item={entry.data}
+                      canEdit={canEdit && isSuperAdminView}
+                      confirmDelete={confirmDeleteId === `c-${entry.data.id}`}
+                      deleting={deletingId === entry.data.id}
+                      onRequestDelete={() => setConfirmDeleteId(`c-${entry.data.id}`)}
+                      onCancelDelete={() => setConfirmDeleteId(null)}
+                      onConfirmDelete={() => handleDeleteContro(entry.data.id)}
+                      onEdit={() => {
+                        setEditingRequest(null);
+                        setEditingContro(entry.data);
+                        setControModalOpen(true);
+                      }}
+                    />
+                  ) : (
+                    <ExpenseRow
+                      key={`e-${entry.data.id}`}
+                      item={entry.data}
+                      canEdit={canEdit}
+                      confirmDelete={confirmDeleteId === `e-${entry.data.id}`}
+                      deleting={deletingId === entry.data.id}
+                      onRequestDelete={() => setConfirmDeleteId(`e-${entry.data.id}`)}
+                      onCancelDelete={() => setConfirmDeleteId(null)}
+                      onConfirmDelete={() => handleDeleteExpense(entry.data.id)}
+                      onEdit={() => {
+                        setEditingExpense(entry.data);
+                        setExpenseModalOpen(true);
+                      }}
+                    />
+                  )
+                )
+              )}
+            </div>
           </>
         )}
       </div>
@@ -528,8 +619,9 @@ export function PersonalHisabView({
         eventId={event.id}
         targetUserId={ownerProfile.id}
         defaultContributorName={ownerProfile.name}
-        allowDirectApprove={isSuperAdminView}
-        editing={editingContro}
+        isAdminDirect={isSuperAdminView}
+        editingContribution={editingContro}
+        editingRequest={editingRequest}
         onSaved={onRefresh}
       />
 
@@ -546,7 +638,7 @@ export function PersonalHisabView({
   );
 }
 
-export function ContributionRow({
+export function PaymentRequestRow({
   item,
   memberTag,
   canEdit,
@@ -560,7 +652,7 @@ export function ContributionRow({
   onConfirmDelete,
   onEdit,
 }: {
-  item: Contribution;
+  item: PaymentRequest;
   memberTag?: string;
   canEdit: boolean;
   canReview?: boolean;
@@ -573,36 +665,139 @@ export function ContributionRow({
   onConfirmDelete: () => void;
   onEdit: () => void;
 }) {
-  const statusBadge =
-    item.approval_status === 'approved' ? (
-      <Badge variant="positive">Approved</Badge>
-    ) : item.approval_status === 'rejected' ? (
-      <Badge variant="negative">Rejected</Badge>
-    ) : (
-      <Badge variant="primary">Pending</Badge>
-    );
-
+  const isRejected = item.status === 'rejected';
   return (
     <Card padding="sm">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              item.approval_status === 'approved'
-                ? 'bg-positive-soft text-positive'
-                : item.approval_status === 'rejected'
-                ? 'bg-negative-soft text-negative'
-                : 'bg-secondary text-ink'
+          <IconBox variant={isRejected ? 'negative' : 'secondary'} size="md">
+            <Clock className="w-5 h-5" />
+          </IconBox>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-bold text-ink truncate">
+                {item.contributor_name || 'Payment'}
+              </span>
+              <Badge variant={isRejected ? 'negative' : 'primary'}>
+                {isRejected ? 'Rejected' : 'Pending'}
+              </Badge>
+              <Badge variant="secondary">{item.payment_mode}</Badge>
+            </div>
+            <p className="text-xs text-ink-muted mt-0.5">
+              {memberTag ? `${memberTag} • ` : ''}
+              {formatShortDate(item.paid_on)}
+            </p>
+            {item.transaction_ref && (
+              <p className="text-[11px] font-mono-num text-ink-muted mt-1">
+                UTR / Ref: {item.transaction_ref}
+              </p>
+            )}
+            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
+          </div>
+        </div>
+
+        <div className="text-right shrink-0">
+          <p
+            className={`text-base font-extrabold font-mono-num ${
+              isRejected ? 'text-negative line-through' : 'text-ink'
             }`}
           >
-            <ArrowDownLeft className="w-5 h-5" />
+            +{formatINR(item.amount)}
+          </p>
+          {canEdit && !confirmDelete && (
+            <div className="flex items-center justify-end gap-1 mt-1.5">
+              <IconButton variant="secondary" size="sm" onClick={onEdit} aria-label="Edit payment">
+                <Pencil className="w-3.5 h-3.5" />
+              </IconButton>
+              <IconButton
+                variant="danger"
+                size="sm"
+                onClick={onRequestDelete}
+                aria-label="Delete payment"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconButton>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {canReview && onReview && (
+        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-ink-muted">
+            {isRejected ? 'Payment rejected' : 'Awaiting admin approval'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {!isRejected && (
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={reviewing}
+                onClick={() => onReview('rejected')}
+                icon={<X className="w-3.5 h-3.5" />}
+              >
+                Reject
+              </Button>
+            )}
+            <Button
+              variant="positive"
+              size="sm"
+              disabled={reviewing}
+              onClick={() => onReview('approved')}
+              icon={<Check className="w-3.5 h-3.5" />}
+            >
+              Approve
+            </Button>
           </div>
+        </div>
+      )}
+
+      {canEdit && confirmDelete && (
+        <ConfirmInline
+          prompt="Remove this payment request?"
+          busy={deleting}
+          onCancel={onCancelDelete}
+          onConfirm={onConfirmDelete}
+        />
+      )}
+    </Card>
+  );
+}
+
+export function ContributionRow({
+  item,
+  memberTag,
+  canEdit,
+  confirmDelete,
+  deleting,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+  onEdit,
+}: {
+  item: Contribution;
+  memberTag?: string;
+  canEdit: boolean;
+  confirmDelete: boolean;
+  deleting: boolean;
+  onRequestDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <Card padding="sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <IconBox variant="positive" size="md">
+            <ArrowDownLeft className="w-5 h-5" />
+          </IconBox>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-sm font-bold text-ink truncate">
                 {item.contributor_name || 'Contribution'}
               </span>
-              {statusBadge}
+              <Badge variant="positive">Approved</Badge>
               <Badge variant="secondary">{item.payment_mode}</Badge>
             </div>
             <p className="text-xs text-ink-muted mt-0.5">
@@ -619,15 +814,7 @@ export function ContributionRow({
         </div>
 
         <div className="text-right shrink-0">
-          <p
-            className={`text-base font-extrabold font-mono-num ${
-              item.approval_status === 'approved'
-                ? 'text-positive'
-                : item.approval_status === 'rejected'
-                ? 'text-negative line-through'
-                : 'text-ink'
-            }`}
-          >
+          <p className="text-base font-extrabold font-mono-num text-positive">
             +{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
@@ -653,61 +840,9 @@ export function ContributionRow({
         </div>
       </div>
 
-      {canReview && onReview && item.approval_status === 'pending' && (
-        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink-muted">Awaiting admin approval</span>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={reviewing}
-              onClick={() => onReview('rejected')}
-              icon={<X className="w-3.5 h-3.5" />}
-            >
-              Reject
-            </Button>
-            <Button
-              variant="positive"
-              size="sm"
-              disabled={reviewing}
-              onClick={() => onReview('approved')}
-              icon={<Check className="w-3.5 h-3.5" />}
-            >
-              Approve
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {canReview && onReview && item.approval_status !== 'pending' && (
-        <div className="mt-2.5 pt-2 border-t border-border flex items-center justify-end gap-1.5">
-          {item.approval_status === 'rejected' && (
-            <Button
-              variant="positive"
-              size="sm"
-              disabled={reviewing}
-              onClick={() => onReview('approved')}
-              icon={<Check className="w-3.5 h-3.5" />}
-            >
-              Approve
-            </Button>
-          )}
-          {item.approval_status === 'approved' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={reviewing}
-              onClick={() => onReview('pending')}
-            >
-              Mark Pending
-            </Button>
-          )}
-        </div>
-      )}
-
       {canEdit && confirmDelete && (
         <ConfirmInline
-          prompt="Delete this contribution entry?"
+          prompt="Delete this recorded contribution?"
           busy={deleting}
           onCancel={onCancelDelete}
           onConfirm={onConfirmDelete}
@@ -742,9 +877,9 @@ export function ExpenseRow({
     <Card padding="sm">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-negative-soft text-negative flex items-center justify-center shrink-0">
+          <IconBox variant="negative" size="md">
             <ArrowUpRight className="w-5 h-5" />
-          </div>
+          </IconBox>
           <div className="min-w-0">
             <p className="text-sm font-bold text-ink break-words">{item.title}</p>
             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">

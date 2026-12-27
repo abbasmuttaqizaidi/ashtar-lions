@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Crown, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Alert, Button, Card } from '../design-system';
+import { Alert, Button, Card, IconBox } from '../design-system';
 
 export function AuthScreen() {
   const { signInWithGoogle, oauthError } = useAuth();
@@ -26,9 +26,9 @@ export function AuthScreen() {
         {/* Header */}
         <div className="bg-primary text-primary-foreground px-6 pt-10 pb-8 rounded-b-3xl shadow-md">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-12 h-12 rounded-2xl bg-surface text-primary flex items-center justify-center shadow-sm">
+            <IconBox variant="surface" size="lg" className="shadow-sm">
               <Crown className="w-6 h-6 stroke-[2.4]" />
-            </div>
+            </IconBox>
             <div>
               <h1 className="text-xl font-extrabold tracking-tight">AshtarLions</h1>
               <p className="text-xs text-slate-300 font-medium">
