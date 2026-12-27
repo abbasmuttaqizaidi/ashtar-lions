@@ -50,7 +50,6 @@ export function ContributionModal({
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [transactionRef, setTransactionRef] = useState('');
   const [contributedOn, setContributedOn] = useState(todayISO());
-  const [note, setNote] = useState('');
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +67,6 @@ export function ContributionModal({
       setPaymentMode(editingContribution.payment_mode || 'UPI');
       setTransactionRef(editingContribution.transaction_ref || '');
       setContributedOn(editingContribution.contributed_on || todayISO());
-      setNote(editingContribution.note || '');
     } else if (editingRequest) {
       setSelectedUserId(editingRequest.user_id);
       setAmount(String(editingRequest.amount));
@@ -76,7 +74,6 @@ export function ContributionModal({
       setPaymentMode(editingRequest.payment_mode === 'Cash' ? 'Cash' : 'UPI');
       setTransactionRef(editingRequest.transaction_ref || '');
       setContributedOn(editingRequest.paid_on || todayISO());
-      setNote(editingRequest.note || '');
     } else {
       const initialMember = memberOptions?.[0];
       setSelectedUserId(initialMember?.id ?? targetUserId);
@@ -85,7 +82,6 @@ export function ContributionModal({
       setPaymentMode('UPI');
       setTransactionRef('');
       setContributedOn(todayISO());
-      setNote('');
     }
   }, [
     open,
@@ -118,7 +114,7 @@ export function ContributionModal({
           contributor_name: contributorName || defaultContributorName,
           payment_mode: paymentMode,
           transaction_ref: transactionRef,
-          note,
+          note: editingContribution?.note ?? '',
           contributed_on: contributedOn,
         });
       } else {
@@ -130,7 +126,7 @@ export function ContributionModal({
           contributor_name: contributorName || defaultContributorName,
           payment_mode: paymentMode === 'Cash' ? 'Cash' : 'UPI',
           transaction_ref: paymentMode === 'Cash' ? '' : transactionRef,
-          note,
+          note: editingRequest?.note ?? '',
           paid_on: contributedOn,
         });
       }
@@ -173,7 +169,7 @@ export function ContributionModal({
   const upiDeepLink = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(
     UPI_PAYEE_NAME
   )}&am=${encodeURIComponent(String(numericAmount || 0))}&cu=INR&tn=${encodeURIComponent(
-    note.trim() || 'AshtarLions Contribution'
+    'AshtarLions Contribution'
   )}`;
 
   const memberPaymentChannel: 'UPI' | 'Cash' = paymentMode === 'Cash' ? 'Cash' : 'UPI';
@@ -303,14 +299,6 @@ export function ContributionModal({
               onChange={(e) => setTransactionRef(e.target.value)}
             />
           )}
-
-          <InputField
-            label="Note (Optional)"
-            type="text"
-            placeholder="e.g. Annual event contribution"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
 
           {!isAdminDirect && !editingContribution && (
             <Alert
