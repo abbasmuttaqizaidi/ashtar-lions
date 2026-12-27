@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { BottomSheet } from './BottomSheet';
+import { Alert, BottomSheet, Button, InputField, SelectField } from '../design-system';
 import { saveContribution } from '../lib/api';
 import { todayISO } from '../lib/format';
 import type { Contribution, PaymentMode } from '../types/database';
@@ -85,98 +85,68 @@ export function ContributionModal({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={editing ? 'Edit Contro Entry' : 'Add Contro (Contribution)'}
+      title={editing ? 'Edit Contribution' : 'Add Contribution'}
       subtitle="Record money contributed for this annual event"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-            Amount (₹)
-          </label>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="any"
-            min="1"
-            required
-            placeholder="e.g. 2000"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-full min-h-[48px] px-4 rounded-xl border border-slate-200 bg-slate-50 text-base font-bold font-mono-num text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-          />
-        </div>
+        <InputField
+          label="Amount (₹)"
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min="1"
+          required
+          placeholder="e.g. 2000"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          className="text-base font-bold font-mono-num"
+        />
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-            Kisne Diya (Given By)
-          </label>
-          <input
-            type="text"
-            required
-            placeholder="e.g. Ali Abbas"
-            value={contributorName}
-            onChange={(e) => setContributorName(e.target.value)}
-            className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
-          />
-        </div>
+        <InputField
+          label="Contributed By"
+          type="text"
+          required
+          placeholder="e.g. Ali Abbas"
+          value={contributorName}
+          onChange={(e) => setContributorName(e.target.value)}
+        />
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-              Mode
-            </label>
-            <select
-              value={paymentMode}
-              onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
-              className="w-full min-h-[46px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
-            >
-              {PAYMENT_MODES.map((mode) => (
-                <option key={mode} value={mode}>
-                  {mode}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-              Date
-            </label>
-            <input
-              type="date"
-              required
-              value={contributedOn}
-              onChange={(e) => setContributedOn(e.target.value)}
-              className="w-full min-h-[46px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-        </div>
+          <SelectField
+            label="Mode"
+            value={paymentMode}
+            onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
+            className="min-h-[46px] text-sm font-medium"
+          >
+            {PAYMENT_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </SelectField>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-            Note (Optional)
-          </label>
-          <input
-            type="text"
-            placeholder="e.g. Initial event contro"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
+          <InputField
+            label="Date"
+            type="date"
+            required
+            value={contributedOn}
+            onChange={(e) => setContributedOn(e.target.value)}
           />
         </div>
 
-        {error && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-medium text-rose-700">
-            {error}
-          </div>
-        )}
+        <InputField
+          label="Note (Optional)"
+          type="text"
+          placeholder="e.g. Initial event contribution"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full min-h-[48px] rounded-2xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 transition disabled:opacity-60"
-        >
-          {saving ? 'Saving...' : editing ? 'Update Contro' : 'Save Contro'}
-        </button>
+        {error && <Alert variant="error">{error}</Alert>}
+
+        <Button type="submit" variant="positive" size="lg" fullWidth disabled={saving}>
+          {saving ? 'Saving...' : editing ? 'Update Contribution' : 'Save Contribution'}
+        </Button>
       </form>
     </BottomSheet>
   );

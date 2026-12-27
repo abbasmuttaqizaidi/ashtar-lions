@@ -1,8 +1,16 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Crown, Search, Users, Wallet } from 'lucide-react';
+import {
+  Badge,
+  BottomSheet,
+  Card,
+  EmptyState,
+  InputField,
+  ProgressBar,
+  StatBox,
+} from '../design-system';
 import { formatINR } from '../lib/format';
 import type { AnnualEvent, Contribution, Expense, Profile } from '../types/database';
-import { BottomSheet } from './BottomSheet';
 import { PersonalHisabView } from './PersonalHisabView';
 
 interface AdminOverviewTabProps {
@@ -99,25 +107,22 @@ export function AdminOverviewTab({
 
   return (
     <div className="space-y-4">
-      {/* Event-Wide Hero Summary */}
-      <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white p-5 shadow-lg shadow-slate-900/15">
+      <Card variant="primary" padding="lg">
         <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-1.5 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
             <Crown className="w-3.5 h-3.5" />
             Super Admin • Full Event Pool
           </div>
-          <span className="text-[11px] font-semibold text-slate-300 bg-white/10 px-2.5 py-0.5 rounded-full">
-            {event.event_year}
-          </span>
+          <Badge variant="dark-surface">{event.event_year}</Badge>
         </div>
 
-        <h2 className="text-base font-bold text-slate-100">{event.title}</h2>
+        <h2 className="text-base font-bold text-white">{event.title}</h2>
 
         <div className="mt-3 mb-4">
           <p className="text-xs text-slate-400">Net Event Balance</p>
           <p
             className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
-              eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-amber-300'
+              eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-white'
             }`}
           >
             {formatINR(eventTotals.netBalance)}
@@ -125,60 +130,46 @@ export function AdminOverviewTab({
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5">
-            <p className="text-[10px] font-semibold text-emerald-300 uppercase">Total Contro</p>
-            <p className="text-sm font-extrabold font-mono-num text-white mt-1">
-              {formatINR(eventTotals.totalContro)}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5">
-            <p className="text-[10px] font-semibold text-rose-300 uppercase">Total Kharch</p>
-            <p className="text-sm font-extrabold font-mono-num text-white mt-1">
-              {formatINR(eventTotals.totalSpent)}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5">
-            <p className="text-[10px] font-semibold text-sky-300 uppercase">Contributors</p>
-            <p className="text-sm font-extrabold font-mono-num text-white mt-1">
-              {eventTotals.contributorsCount} / {profiles.length}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Member Contributions List */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" />
-            Member-wise Contro &amp; Kharch
-          </h3>
-          <span className="text-[11px] font-semibold text-slate-400">Tap a member</span>
-        </div>
-
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            placeholder="Search member name or @username..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl border border-slate-200 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+          <StatBox label="Contributed" value={formatINR(eventTotals.totalContro)} tone="positive" />
+          <StatBox label="Total Spent" value={formatINR(eventTotals.totalSpent)} tone="negative" />
+          <StatBox
+            label="Members"
+            value={`${eventTotals.contributorsCount} / ${profiles.length}`}
+            tone="neutral"
           />
         </div>
+      </Card>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5" />
+            Member Contributions &amp; Expenses
+          </h3>
+          <span className="text-[11px] font-semibold text-ink-subtle">Tap a member</span>
+        </div>
+
+        <InputField
+          type="search"
+          placeholder="Search member name or @username..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          leftAdornment={<Search className="w-4 h-4" />}
+          className="bg-surface rounded-2xl"
+        />
 
         {memberSummaries.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-6 text-center">
-            <Wallet className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-            <p className="text-sm font-bold text-slate-800">No matching members</p>
-            <p className="text-xs text-slate-500 mt-1">Try a different name or username.</p>
-          </div>
+          <EmptyState
+            icon={<Wallet className="w-6 h-6 text-ink-muted" />}
+            title="No matching members"
+            description="Try a different name or username."
+          />
         ) : (
           <div className="space-y-2.5">
             {memberSummaries.map((row) => {
               const pct =
                 row.totalContro > 0
-                  ? Math.min(Math.round((row.totalSpent / row.totalContro) * 100), 100)
+                  ? Math.round((row.totalSpent / row.totalContro) * 100)
                   : 0;
               const over = row.balance < 0;
               return (
@@ -186,64 +177,53 @@ export function AdminOverviewTab({
                   key={row.profile.id}
                   type="button"
                   onClick={() => setSelectedMemberId(row.profile.id)}
-                  className="w-full text-left rounded-2xl bg-white border border-slate-200/90 p-4 shadow-2xs hover:border-amber-400 active:scale-[0.99] transition"
+                  className="w-full text-left block"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-sm font-extrabold text-slate-900 truncate">
-                          {row.profile.name}
-                        </p>
-                        {row.profile.role === 'super_admin' && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                            Admin
-                          </span>
-                        )}
+                  <Card padding="md" className="hover:border-primary active:scale-[0.99] transition">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-extrabold text-ink truncate">
+                            {row.profile.name}
+                          </p>
+                          {row.profile.role === 'super_admin' && (
+                            <Badge variant="primary">Admin</Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-ink-muted">@{row.profile.username}</p>
                       </div>
-                      <p className="text-xs text-slate-500">@{row.profile.username}</p>
-                    </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <div className="text-right">
-                        <p className="text-xs font-semibold text-slate-400">Contro</p>
-                        <p className="text-base font-extrabold font-mono-num text-emerald-600">
-                          {formatINR(row.totalContro)}
-                        </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div className="text-right">
+                          <p className="text-xs font-semibold text-ink-subtle">Contributed</p>
+                          <p className="text-base font-extrabold font-mono-num text-positive">
+                            {formatINR(row.totalContro)}
+                          </p>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-ink-subtle ml-1" />
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 ml-1" />
                     </div>
-                  </div>
 
-                  <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="text-slate-600">
-                      Spent:{' '}
-                      <strong className="font-mono-num text-rose-600">
-                        {formatINR(row.totalSpent)}
-                      </strong>{' '}
-                      <span className="text-slate-400">({row.expenseCount} items)</span>
-                    </span>
-                    <span className="text-slate-600">
-                      Balance:{' '}
-                      <strong
-                        className={`font-mono-num ${
-                          over ? 'text-rose-600' : 'text-slate-900'
-                        }`}
-                      >
-                        {formatINR(row.balance)}
-                      </strong>
-                    </span>
-                  </div>
-
-                  {row.totalContro > 0 && (
-                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden mt-2">
-                      <div
-                        className={`h-full rounded-full ${
-                          over ? 'bg-rose-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${over ? 100 : pct}%` }}
-                      />
+                    <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-xs">
+                      <span className="text-ink-muted">
+                        Spent:{' '}
+                        <strong className="font-mono-num text-negative">
+                          {formatINR(row.totalSpent)}
+                        </strong>{' '}
+                        <span className="text-ink-subtle">({row.expenseCount} items)</span>
+                      </span>
+                      <span className="text-ink-muted">
+                        Balance:{' '}
+                        <strong className={`font-mono-num ${over ? 'text-negative' : 'text-ink'}`}>
+                          {formatINR(row.balance)}
+                        </strong>
+                      </span>
                     </div>
-                  )}
+
+                    {row.totalContro > 0 && (
+                      <ProgressBar percent={pct} over={over} trackTone="light" className="mt-2" />
+                    )}
+                  </Card>
                 </button>
               );
             })}
@@ -251,11 +231,10 @@ export function AdminOverviewTab({
         )}
       </div>
 
-      {/* Member Drill-Down Sheet */}
       <BottomSheet
         open={Boolean(selectedMember)}
         onClose={() => setSelectedMemberId(null)}
-        title={selectedMember ? `${selectedMember.name}'s Hisab` : ''}
+        title={selectedMember ? `${selectedMember.name} — Summary` : ''}
         subtitle={selectedMember ? `@${selectedMember.username} • ${event.title}` : ''}
       >
         {selectedMember && (

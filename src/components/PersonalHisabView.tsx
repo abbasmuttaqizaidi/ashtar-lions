@@ -9,6 +9,18 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  ConfirmInline,
+  EmptyState,
+  IconButton,
+  ProgressBar,
+  SegmentedTabs,
+  StatBox,
+} from '../design-system';
 import { deleteContribution, deleteExpense } from '../lib/api';
 import { formatINR, formatShortDate } from '../lib/format';
 import {
@@ -66,7 +78,7 @@ export function PersonalHisabView({
     const totalContro = contributions.reduce((sum, item) => sum + item.amount, 0);
     const totalSpent = expenses.reduce((sum, item) => sum + item.amount, 0);
     const balance = totalContro - totalSpent;
-    const spentPct = totalContro > 0 ? Math.min(Math.round((totalSpent / totalContro) * 100), 100) : 0;
+    const spentPct = totalContro > 0 ? Math.round((totalSpent / totalContro) * 100) : 0;
     return { totalContro, totalSpent, balance, spentPct };
   }, [contributions, expenses]);
 
@@ -130,31 +142,24 @@ export function PersonalHisabView({
 
   return (
     <div className="space-y-4">
-      {/* Summary Hero Card */}
-      <div className="rounded-3xl bg-slate-900 text-white p-5 shadow-lg shadow-slate-900/10">
+      <Card variant="primary" padding="lg">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-              {isSuperAdminView ? `${ownerProfile.name}'s Hisab` : 'My Event Hisab'}
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+              {isSuperAdminView ? `${ownerProfile.name} — Entries` : 'Contribution & Expense Summary'}
             </p>
             <p className="text-xs text-slate-400">
               {event.title} • @{ownerProfile.username}
             </p>
           </div>
-          <span
-            className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
-              event.status === 'active'
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'bg-slate-700 text-slate-300'
-            }`}
-          >
+          <Badge variant="dark-surface">
             {event.status === 'active' ? 'Active' : 'Closed'}
-          </span>
+          </Badge>
         </div>
 
         <div className="mb-4">
           <p className="text-xs text-slate-400 font-medium">
-            {isOverspent ? 'Overspent By (Extra Kharch)' : 'Remaining Balance (Baki)'}
+            {isOverspent ? 'Overspent By' : 'Remaining Balance'}
           </p>
           <p
             className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
@@ -165,161 +170,105 @@ export function PersonalHisabView({
           </p>
         </div>
 
-        {/* Utilization Bar */}
         <div className="mb-4">
           <div className="flex justify-between text-[11px] text-slate-400 mb-1.5">
-            <span>Contro Used</span>
-            <span className="font-mono-num font-semibold text-slate-200">
-              {totals.totalContro > 0
-                ? `${Math.round((totals.totalSpent / totals.totalContro) * 100)}%`
-                : '0%'}
-            </span>
+            <span>Contribution Used</span>
+            <span className="font-mono-num font-semibold text-slate-200">{totals.spentPct}%</span>
           </div>
-          <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                isOverspent
-                  ? 'bg-rose-500'
-                  : totals.spentPct > 80
-                  ? 'bg-amber-400'
-                  : 'bg-emerald-400'
-              }`}
-              style={{ width: `${isOverspent ? 100 : totals.spentPct}%` }}
-            />
-          </div>
+          <ProgressBar percent={totals.spentPct} over={isOverspent} trackTone="dark" />
         </div>
 
-        {/* 2-Column Contro vs Spent */}
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-              <ArrowDownLeft className="w-3.5 h-3.5" />
-              Total Contro
-            </div>
-            <p className="text-lg font-extrabold font-mono-num text-white mt-1">
-              {formatINR(totals.totalContro)}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-300">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              Total Kharch
-            </div>
-            <p className="text-lg font-extrabold font-mono-num text-white mt-1">
-              {formatINR(totals.totalSpent)}
-            </p>
-          </div>
+          <StatBox
+            label="Total Contributed"
+            value={formatINR(totals.totalContro)}
+            icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
+            tone="positive"
+          />
+          <StatBox
+            label="Total Spent"
+            value={formatINR(totals.totalSpent)}
+            icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+            tone="negative"
+          />
         </div>
-      </div>
+      </Card>
 
-      {/* Closed Event Lock Notice */}
       {!canEdit && (
-        <div className="rounded-2xl bg-slate-100 border border-slate-200 px-4 py-3 flex items-center gap-2.5 text-xs text-slate-600">
-          <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-          <span>This annual event is closed by the Super Admin. Entries are read-only.</span>
-        </div>
+        <Alert variant="neutral" icon={<Lock className="w-4 h-4" />}>
+          This annual event is closed by the Super Admin. Entries are read-only.
+        </Alert>
       )}
 
-      {/* Action Buttons */}
       {canEdit && (
         <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
+          <Button
+            variant="positive"
+            size="md"
+            icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
             onClick={() => {
               setEditingContro(null);
               setControModalOpen(true);
             }}
-            className="min-h-[48px] rounded-2xl bg-emerald-600 text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 hover:bg-emerald-700 active:scale-[0.98] transition"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            Add Contro
-          </button>
-          <button
-            type="button"
+            Add Contribution
+          </Button>
+          <Button
+            variant="outline"
+            size="md"
+            icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
             onClick={() => {
               setEditingExpense(null);
               setExpenseModalOpen(true);
             }}
-            className="min-h-[48px] rounded-2xl bg-white border border-slate-200 text-slate-900 font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm hover:bg-slate-50 active:scale-[0.98] transition"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
             Add Expense
-          </button>
+          </Button>
         </div>
       )}
 
-      {actionError && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-          {actionError}
-        </div>
-      )}
+      {actionError && <Alert variant="error">{actionError}</Alert>}
 
-      {/* Section Filter Tabs */}
       {!hideSectionTabs && (
-        <div className="grid grid-cols-3 bg-slate-200/70 p-1 rounded-2xl">
-          <button
-            type="button"
-            onClick={() => setSection('all')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
-              activeSection === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            All ({contributions.length + expenses.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('contro')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
-              activeSection === 'contro' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Contro ({contributions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('expenses')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold transition ${
-              activeSection === 'expenses' ? 'bg-white text-rose-700 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Kharch ({expenses.length})
-          </button>
-        </div>
+        <SegmentedTabs
+          value={activeSection}
+          onChange={setSection}
+          options={[
+            { value: 'all', label: `All (${contributions.length + expenses.length})` },
+            { value: 'contro', label: `Contributions (${contributions.length})`, activeTone: 'positive' },
+            { value: 'expenses', label: `Expenses (${expenses.length})`, activeTone: 'negative' },
+          ]}
+        />
       )}
 
-      {/* Expense Category Filter Chips */}
       {(activeSection === 'expenses' || activeSection === 'all') && expenses.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {['All', ...EXPENSE_CATEGORIES].map((cat) => (
-            <button
+            <Button
               key={cat}
-              type="button"
+              variant={categoryFilter === cat ? 'primary' : 'outline'}
+              size="sm"
               onClick={() => setCategoryFilter(cat)}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
-                categoryFilter === cat
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-              }`}
+              className="shrink-0 rounded-lg"
             >
               {cat}
-            </button>
+            </Button>
           ))}
         </div>
       )}
 
-      {/* Entries List */}
       <div className="space-y-2.5">
         {activeSection === 'contro' && (
           <>
             {contributions.length === 0 ? (
-              <EmptyLedgerCard
-                icon={<Wallet className="w-6 h-6 text-emerald-600" />}
-                title="No contro added yet"
-                description="Tap 'Add Contro' to record how much contribution you gave for this event (e.g. ₹2,000)."
+              <EmptyState
+                icon={<Wallet className="w-6 h-6 text-positive" />}
+                title="No contributions added yet"
+                description="Tap 'Add Contribution' to record how much you contributed for this event (e.g. ₹2,000)."
               />
             ) : (
               contributions.map((item) => (
-                <ControRowCard
+                <ContributionRow
                   key={item.id}
                   item={item}
                   canEdit={canEdit}
@@ -341,14 +290,18 @@ export function PersonalHisabView({
         {activeSection === 'expenses' && (
           <>
             {filteredExpenses.length === 0 ? (
-              <EmptyLedgerCard
-                icon={<Receipt className="w-6 h-6 text-rose-500" />}
-                title={categoryFilter === 'All' ? 'No expenses listed yet' : `No expenses in ${categoryFilter}`}
-                description="Tap 'Add Expense' to list items you purchased from your contro."
+              <EmptyState
+                icon={<Receipt className="w-6 h-6 text-negative" />}
+                title={
+                  categoryFilter === 'All'
+                    ? 'No expenses listed yet'
+                    : `No expenses in ${categoryFilter}`
+                }
+                description="Tap 'Add Expense' to list items you purchased from your contribution."
               />
             ) : (
               filteredExpenses.map((item) => (
-                <ExpenseRowCard
+                <ExpenseRow
                   key={item.id}
                   item={item}
                   canEdit={canEdit}
@@ -370,15 +323,15 @@ export function PersonalHisabView({
         {activeSection === 'all' && (
           <>
             {timeline.length === 0 ? (
-              <EmptyLedgerCard
-                icon={<Wallet className="w-6 h-6 text-amber-600" />}
-                title="Your hisab is empty for this event"
-                description="Start by adding your Contro (e.g. ₹2,000), then list every Kharch (expense) you make from it."
+              <EmptyState
+                icon={<Wallet className="w-6 h-6 text-ink" />}
+                title="No entries for this event yet"
+                description="Start by adding your Contribution (e.g. ₹2,000), then list every Expense you make from it."
               />
             ) : (
               timeline.map((entry) =>
                 entry.kind === 'contro' ? (
-                  <ControRowCard
+                  <ContributionRow
                     key={`c-${entry.data.id}`}
                     item={entry.data}
                     canEdit={canEdit}
@@ -393,7 +346,7 @@ export function PersonalHisabView({
                     }}
                   />
                 ) : (
-                  <ExpenseRowCard
+                  <ExpenseRow
                     key={`e-${entry.data.id}`}
                     item={entry.data}
                     canEdit={canEdit}
@@ -414,7 +367,6 @@ export function PersonalHisabView({
         )}
       </div>
 
-      {/* Modals */}
       <ContributionModal
         open={controModalOpen}
         onClose={() => setControModalOpen(false)}
@@ -438,27 +390,7 @@ export function PersonalHisabView({
   );
 }
 
-function EmptyLedgerCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-6 text-center">
-      <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-3">
-        {icon}
-      </div>
-      <p className="text-sm font-bold text-slate-900">{title}</p>
-      <p className="text-xs text-slate-500 mt-1 leading-relaxed">{description}</p>
-    </div>
-  );
-}
-
-function ControRowCard({
+function ContributionRow({
   item,
   canEdit,
   confirmDelete,
@@ -478,82 +410,66 @@ function ControRowCard({
   onEdit: () => void;
 }) {
   return (
-    <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-2xs">
+    <Card padding="sm">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-positive-soft text-positive flex items-center justify-center shrink-0">
             <ArrowDownLeft className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-bold text-slate-900 truncate">
-                {item.contributor_name || 'Contro'}
+              <span className="text-sm font-bold text-ink truncate">
+                {item.contributor_name || 'Contribution'}
               </span>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                {item.payment_mode}
-              </span>
+              <Badge variant="positive">{item.payment_mode}</Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Contro • {formatShortDate(item.contributed_on)}
+            <p className="text-xs text-ink-muted mt-0.5">
+              Contribution • {formatShortDate(item.contributed_on)}
             </p>
-            {item.note && <p className="text-xs text-slate-600 mt-1">{item.note}</p>}
+            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-emerald-600">
+          <p className="text-base font-extrabold font-mono-num text-positive">
             +{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
             <div className="flex items-center justify-end gap-1 mt-1.5">
-              <button
-                type="button"
+              <IconButton
+                variant="secondary"
+                size="sm"
                 onClick={onEdit}
                 aria-label="Edit contribution"
-                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
               >
                 <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                variant="danger"
+                size="sm"
                 onClick={onRequestDelete}
                 aria-label="Delete contribution"
-                className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center hover:bg-rose-100"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             </div>
           )}
         </div>
       </div>
 
       {canEdit && confirmDelete && (
-        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-rose-600">Delete this contro entry?</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onCancelDelete}
-              className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold text-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={onConfirmDelete}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-xs font-bold text-white disabled:opacity-60"
-            >
-              {deleting ? 'Deleting...' : 'Delete'}
-            </button>
-          </div>
-        </div>
+        <ConfirmInline
+          prompt="Delete this contribution entry?"
+          busy={deleting}
+          onCancel={onCancelDelete}
+          onConfirm={onConfirmDelete}
+        />
       )}
-    </div>
+    </Card>
   );
 }
 
-function ExpenseRowCard({
+function ExpenseRow({
   item,
   canEdit,
   confirmDelete,
@@ -573,76 +489,55 @@ function ExpenseRowCard({
   onEdit: () => void;
 }) {
   return (
-    <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-2xs">
+    <Card padding="sm">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-negative-soft text-negative flex items-center justify-center shrink-0">
             <ArrowUpRight className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-slate-900 break-words">{item.title}</p>
+            <p className="text-sm font-bold text-ink break-words">{item.title}</p>
             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                {item.category}
-              </span>
-              <span className="text-xs text-slate-500">{formatShortDate(item.spent_on)}</span>
+              <Badge variant="secondary">{item.category}</Badge>
+              <span className="text-xs text-ink-muted">{formatShortDate(item.spent_on)}</span>
             </div>
             {item.spent_by && (
-              <p className="text-[11px] text-slate-500 mt-1">Spent by: {item.spent_by}</p>
+              <p className="text-[11px] text-ink-muted mt-1">Spent by: {item.spent_by}</p>
             )}
-            {item.note && <p className="text-xs text-slate-600 mt-1">{item.note}</p>}
+            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-rose-600">
+          <p className="text-base font-extrabold font-mono-num text-negative">
             -{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
             <div className="flex items-center justify-end gap-1 mt-1.5">
-              <button
-                type="button"
-                onClick={onEdit}
-                aria-label="Edit expense"
-                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
-              >
+              <IconButton variant="secondary" size="sm" onClick={onEdit} aria-label="Edit expense">
                 <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                variant="danger"
+                size="sm"
                 onClick={onRequestDelete}
                 aria-label="Delete expense"
-                className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center hover:bg-rose-100"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             </div>
           )}
         </div>
       </div>
 
       {canEdit && confirmDelete && (
-        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-rose-600">Delete this expense?</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onCancelDelete}
-              className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold text-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={onConfirmDelete}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-xs font-bold text-white disabled:opacity-60"
-            >
-              {deleting ? 'Deleting...' : 'Delete'}
-            </button>
-          </div>
-        </div>
+        <ConfirmInline
+          prompt="Delete this expense?"
+          busy={deleting}
+          onCancel={onCancelDelete}
+          onConfirm={onConfirmDelete}
+        />
       )}
-    </div>
+    </Card>
   );
 }
