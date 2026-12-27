@@ -2,7 +2,6 @@ import { supabase } from './supabase';
 import type {
   AnnualEvent,
   Contribution,
-  EventStatus,
   Expense,
   PaymentMode,
   Profile,
@@ -13,6 +12,7 @@ export async function fetchEvents(): Promise<AnnualEvent[]> {
   const { data, error } = await supabase
     .from('annual_events')
     .select('*')
+    .order('status', { ascending: true })
     .order('event_year', { ascending: false })
     .order('created_at', { ascending: false });
 
@@ -23,30 +23,65 @@ export async function fetchEvents(): Promise<AnnualEvent[]> {
 export async function createAnnualEvent(input: {
   title: string;
   event_year: number;
+  start_date: string | null;
+  end_date: string | null;
   description: string;
   created_by: string;
+  activate_now: boolean;
 }): Promise<AnnualEvent> {
   const { data, error } = await supabase
     .from('annual_events')
     .insert({
       title: input.title.trim(),
       event_year: input.event_year,
+      start_date: input.start_date || null,
+      end_date: input.end_date || null,
       description: input.description.trim(),
       created_by: input.created_by,
-      status: 'active',
+      status: 'closed',
     })
     .select()
     .single();
 
   if (error) throw new Error(error.message);
-  return data as AnnualEvent;
+  const created = data as AnnualEvent;
+
+  if (input.activate_now) {
+    await setActiveEvent(created.id);
+    created.status = 'active';
+  }
+
+  return created;
 }
 
-export async function updateAnnualEventStatus(eventId: string, status: EventStatus): Promise<void> {
+export async function updateAnnualEvent(
+  eventId: string,
+  input: {
+    title: string;
+    event_year: number;
+    start_date: string | null;
+    end_date: string | null;
+    description: string;
+  }
+): Promise<void> {
   const { error } = await supabase
     .from('annual_events')
-    .update({ status })
+    .update({
+      title: input.title.trim(),
+      event_year: input.event_year,
+      start_date: input.start_date || null,
+      end_date: input.end_date || null,
+      description: input.description.trim(),
+    })
     .eq('id', eventId);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function setActiveEvent(eventId: string | null): Promise<void> {
+  const { error } = await supabase.rpc('set_active_event', {
+    target_event_id: eventId,
+  });
 
   if (error) throw new Error(error.message);
 }

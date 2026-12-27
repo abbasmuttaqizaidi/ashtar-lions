@@ -22,7 +22,7 @@ import {
   StatBox,
 } from '../design-system';
 import { deleteContribution, deleteExpense } from '../lib/api';
-import { formatINR, formatShortDate } from '../lib/format';
+import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
 import {
   EXPENSE_CATEGORIES,
   type AnnualEvent,
@@ -149,7 +149,7 @@ export function PersonalHisabView({
               {isSuperAdminView ? `${ownerProfile.name} — Entries` : 'Contribution & Expense Summary'}
             </p>
             <p className="text-xs text-slate-400">
-              {event.title} • @{ownerProfile.username}
+              {event.title} • {formatDateRange(event.start_date, event.end_date)}
             </p>
           </div>
           <Badge variant="dark-surface">

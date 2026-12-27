@@ -18,6 +18,16 @@ export function formatShortDate(dateStr: string): string {
   }).format(date);
 }
 
+export function formatDateRange(startDate: string | null, endDate: string | null): string {
+  if (startDate && endDate) {
+    if (startDate === endDate) return formatShortDate(startDate);
+    return `${formatShortDate(startDate)} – ${formatShortDate(endDate)}`;
+  }
+  if (startDate) return `From ${formatShortDate(startDate)}`;
+  if (endDate) return `Until ${formatShortDate(endDate)}`;
+  return 'Dates not set';
+}
+
 export function todayISO(): string {
   const now = new Date();
   const offset = now.getTimezoneOffset();

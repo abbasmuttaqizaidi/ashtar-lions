@@ -32,6 +32,7 @@ import {
   fetchEvents,
   fetchExpenses,
 } from './lib/api';
+import { formatDateRange } from './lib/format';
 import { isSupabaseConfigured } from './lib/supabase';
 import type { AnnualEvent, Contribution, Expense, Profile } from './types/database';
 
@@ -275,7 +276,7 @@ function MainApp() {
             </div>
           </div>
 
-          {events.length > 0 && (
+          {isSuperAdmin && events.length > 0 && (
             <SelectField
               aria-label="Select Annual Event"
               value={selectedEventId}
@@ -284,10 +285,22 @@ function MainApp() {
             >
               {events.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  {ev.title} ({ev.event_year}) — {ev.status === 'active' ? 'Active' : 'Closed'}
+                  {ev.title} ({ev.event_year}) — {ev.status === 'active' ? 'Current' : 'Inactive'}
                 </option>
               ))}
             </SelectField>
+          )}
+
+          {!isSuperAdmin && selectedEvent && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-canvas border border-border px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Calendar className="w-4 h-4 text-ink-muted shrink-0" />
+                <span className="font-bold text-ink truncate">{selectedEvent.title}</span>
+              </div>
+              <span className="text-[11px] font-medium text-ink-muted shrink-0">
+                {formatDateRange(selectedEvent.start_date, selectedEvent.end_date)}
+              </span>
+            </div>
           )}
         </header>
 
@@ -377,7 +390,7 @@ function MainApp() {
           )}
         </main>
 
-        <BottomNav items={navItems} />
+        {(isSuperAdmin || Boolean(selectedEvent)) && <BottomNav items={navItems} />}
       </div>
     </div>
   );
@@ -394,11 +407,11 @@ function NoEventsCard({
     <EmptyState
       className="mt-4"
       icon={<Calendar className="w-6 h-6" />}
-      title="No Annual Events Found"
+      title={isSuperAdmin ? 'No Active Event Selected' : 'No Active Event'}
       description={
         isSuperAdmin
-          ? 'Create your first annual event to start tracking member contributions and expenses.'
-          : 'No annual event is active right now. Ask your Super Admin to create an annual event.'
+          ? 'Create an event with its dates and set it as the current event so members can start adding entries.'
+          : 'No event is currently active. Entries will appear here once the Super Admin sets an active event.'
       }
       action={
         isSuperAdmin && onCreateEventClick ? (

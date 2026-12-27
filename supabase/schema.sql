@@ -17,16 +17,28 @@ create table if not exists ashtar_lions.profiles (
   created_at timestamptz not null default now()
 );
 
--- 2. Annual Events table
+-- 2. Annual Events table (Super Admin controls dates & which single event is active)
 create table if not exists ashtar_lions.annual_events (
   id uuid primary key default gen_random_uuid(),
   title text not null check (char_length(trim(title)) >= 2),
   event_year integer not null check (event_year between 2000 and 2100),
+  start_date date,
+  end_date date,
   description text default '',
-  status text not null default 'active' check (status in ('active', 'closed')),
+  status text not null default 'closed' check (status in ('active', 'closed')),
   created_by uuid references ashtar_lions.profiles(id) on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint chk_al_event_dates check (end_date is null or start_date is null or end_date >= start_date)
 );
+
+-- Migration safety if columns didn't exist on an earlier version
+alter table ashtar_lions.annual_events add column if not exists start_date date;
+alter table ashtar_lions.annual_events add column if not exists end_date date;
+
+-- Enforce at most ONE active ("current") event at a time
+create unique index if not exists idx_al_single_active_event
+  on ashtar_lions.annual_events ((true))
+  where status = 'active';
 
 -- 3. Contributions table
 create table if not exists ashtar_lions.contributions (
@@ -86,8 +98,6 @@ $$;
 grant execute on function ashtar_lions.is_super_admin() to authenticated;
 
 -- Create or fetch the AshtarLions profile on first Google OAuth login.
--- Only creates a profile when a user actually signs into AshtarLions,
--- keeping side-project auth users completely separate.
 create or replace function ashtar_lions.ensure_oauth_profile()
 returns ashtar_lions.profiles
 language plpgsql
@@ -157,6 +167,33 @@ end;
 $$;
 
 grant execute on function ashtar_lions.ensure_oauth_profile() to authenticated;
+
+-- Atomically set which single annual event is currently active (or NULL to deactivate all)
+create or replace function ashtar_lions.set_active_event(target_event_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can change the active event.';
+  end if;
+
+  update ashtar_lions.annual_events
+  set status = 'closed'
+  where status = 'active'
+    and (target_event_id is null or id <> target_event_id);
+
+  if target_event_id is not null then
+    update ashtar_lions.annual_events
+    set status = 'active'
+    where id = target_event_id;
+  end if;
+end;
+$$;
+
+grant execute on function ashtar_lions.set_active_event(uuid) to authenticated;
 
 -- Allow Super Admin to promote or demote members safely
 create or replace function ashtar_lions.set_member_role(target_user_id uuid, new_role text)
@@ -236,10 +273,14 @@ create policy "profiles_update_own_or_admin"
   using (id = auth.uid() or ashtar_lions.is_super_admin())
   with check (id = auth.uid() or ashtar_lions.is_super_admin());
 
+-- Annual Events: Members ONLY see the currently active event; Super Admin sees all events
 drop policy if exists "events_select_authenticated" on ashtar_lions.annual_events;
 create policy "events_select_authenticated"
   on ashtar_lions.annual_events for select
-  using (auth.uid() is not null);
+  using (
+    auth.uid() is not null
+    and (ashtar_lions.is_super_admin() or status = 'active')
+  );
 
 drop policy if exists "events_insert_admin" on ashtar_lions.annual_events;
 create policy "events_insert_admin"
@@ -370,8 +411,3 @@ create policy "expenses_delete_own_or_admin"
       )
     )
   );
-
--- Seed initial Annual Event
-insert into ashtar_lions.annual_events (title, event_year, description, status)
-select 'Annual Event 2026', 2026, 'Primary annual event contribution and expense ledger', 'active'
-where not exists (select 1 from ashtar_lions.annual_events);

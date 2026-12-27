@@ -9,7 +9,7 @@ import {
   ProgressBar,
   StatBox,
 } from '../design-system';
-import { formatINR } from '../lib/format';
+import { formatDateRange, formatINR } from '../lib/format';
 import type { AnnualEvent, Contribution, Expense, Profile } from '../types/database';
 import { PersonalHisabView } from './PersonalHisabView';
 
@@ -117,6 +117,9 @@ export function AdminOverviewTab({
         </div>
 
         <h2 className="text-base font-bold text-white">{event.title}</h2>
+        <p className="text-xs text-slate-400 mt-0.5">
+          {formatDateRange(event.start_date, event.end_date)}
+        </p>
 
         <div className="mt-3 mb-4">
           <p className="text-xs text-slate-400">Net Event Balance</p>

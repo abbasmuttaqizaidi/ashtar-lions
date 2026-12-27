@@ -27,6 +27,8 @@ export interface AnnualEvent {
   id: string;
   title: string;
   event_year: number;
+  start_date: string | null;
+  end_date: string | null;
   description: string;
   status: EventStatus;
   created_by: string | null;
