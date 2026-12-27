@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 export interface SegmentedTabOption<T extends string> {
   value: T;
   label: string;
+  badgeCount?: number;
   icon?: ReactNode;
   activeTone?: 'default' | 'positive' | 'negative';
 }
@@ -42,7 +43,18 @@ export function SegmentedTabs<T extends string>({
             }`}
           >
             {opt.icon}
-            {opt.label}
+            <span>{opt.label}</span>
+            {opt.badgeCount !== undefined && opt.badgeCount > 0 && (
+              <span
+                className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-extrabold font-mono-num leading-none ${
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-surface text-ink border border-border-strong'
+                }`}
+              >
+                {opt.badgeCount}
+              </span>
+            )}
           </button>
         );
       })}

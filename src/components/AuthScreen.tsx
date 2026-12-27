@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Crown, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Alert, Button, Card, IconBox } from '../design-system';
+import { Alert, Button, Card } from '../design-system';
 
 export function AuthScreen() {
   const { signInWithGoogle, oauthError } = useAuth();
@@ -25,10 +25,12 @@ export function AuthScreen() {
       <div className="w-full max-w-md bg-surface min-h-dvh shadow-sm flex flex-col">
         {/* Header */}
         <div className="bg-primary text-primary-foreground px-6 pt-10 pb-8 rounded-b-3xl shadow-md">
-          <div className="flex items-center gap-3 mb-4">
-            <IconBox variant="surface" size="lg" className="shadow-sm">
-              <Crown className="w-6 h-6 stroke-[2.4]" />
-            </IconBox>
+          <div className="flex items-center gap-3.5 mb-4">
+            <img
+              src="/brand-emblem.png"
+              alt="AshtarLions Logo"
+              className="w-14 h-14 rounded-2xl object-cover shrink-0 shadow-md ring-1 ring-white/15"
+            />
             <div>
               <h1 className="text-xl font-extrabold tracking-tight">AshtarLions</h1>
               <p className="text-xs text-slate-300 font-medium">

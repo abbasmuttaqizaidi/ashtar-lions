@@ -21,7 +21,6 @@ import {
   Card,
   EmptyState,
   InputField,
-  ProgressBar,
   SegmentedTabs,
   SelectField,
   StatBox,
@@ -32,6 +31,11 @@ import {
   deletePaymentRequest,
   reviewPaymentRequest,
 } from '../lib/api';
+import {
+  isSelfContributor,
+  summarizeContributions,
+  type ContributionBreakdown,
+} from '../lib/contributions';
 import { formatDateRange, formatINR } from '../lib/format';
 import {
   type AnnualEvent,
@@ -42,8 +46,10 @@ import {
   type Profile,
 } from '../types/database';
 import { ContributionModal } from './ContributionModal';
-import { ExpenseModal } from './ExpenseModal';
+import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
 import {
+  CollectionBreakdownModal,
+  ContributionBreakdownBox,
   ContributionRow,
   ExpenseRow,
   PaymentRequestRow,
@@ -65,6 +71,7 @@ const EXPENSES_PAGE_SIZE = 20;
 interface MemberSummary {
   profile: Profile;
   totalContro: number;
+  controBreakdown: ContributionBreakdown;
   pendingAmount: number;
   totalSpent: number;
   balance: number;
@@ -87,8 +94,13 @@ export function AdminOverviewTab({
 
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [inspectingExpense, setInspectingExpense] = useState<{
+    item: Expense;
+    memberTag?: string;
+  } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
@@ -110,8 +122,17 @@ export function AdminOverviewTab({
     [paymentRequests]
   );
 
+  const eventControBreakdown = useMemo(
+    () =>
+      summarizeContributions(
+        contributions,
+        (userId) => profileMap.get(userId)?.name
+      ),
+    [contributions, profileMap]
+  );
+
   const eventTotals = useMemo(() => {
-    const totalContro = contributions.reduce((sum, c) => sum + c.amount, 0);
+    const totalContro = eventControBreakdown.total;
     const pendingAmount = pendingRequests.reduce((sum, r) => sum + r.amount, 0);
     const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
     const netBalance = totalContro - totalSpent;
@@ -124,12 +145,17 @@ export function AdminOverviewTab({
       netBalance,
       contributorsCount,
     };
-  }, [contributions, pendingRequests, expenses]);
+  }, [eventControBreakdown.total, contributions, pendingRequests, expenses]);
 
   const memberSummaries = useMemo<MemberSummary[]>(() => {
-    const controByUser = new Map<string, number>();
+    const controItemsByUser = new Map<string, Contribution[]>();
     for (const c of contributions) {
-      controByUser.set(c.user_id, (controByUser.get(c.user_id) ?? 0) + c.amount);
+      const list = controItemsByUser.get(c.user_id);
+      if (list) {
+        list.push(c);
+      } else {
+        controItemsByUser.set(c.user_id, [c]);
+      }
     }
 
     const pendingByUser = new Map<string, number>();
@@ -144,12 +170,15 @@ export function AdminOverviewTab({
     }
 
     const rows: MemberSummary[] = profiles.map((p) => {
-      const totalContro = controByUser.get(p.id) ?? 0;
+      const userContros = controItemsByUser.get(p.id) ?? [];
+      const controBreakdown = summarizeContributions(userContros, p.name);
+      const totalContro = controBreakdown.total;
       const pendingAmount = pendingByUser.get(p.id) ?? 0;
       const eStats = expenseByUser.get(p.id) ?? { sum: 0, count: 0 };
       return {
         profile: p,
         totalContro,
+        controBreakdown,
         pendingAmount,
         totalSpent: eStats.sum,
         balance: totalContro - eStats.sum,
@@ -318,7 +347,7 @@ export function AdminOverviewTab({
   const isActiveEvent = event.status === 'active';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SegmentedTabs
         value={section}
         onChange={(next) => {
@@ -331,6 +360,7 @@ export function AdminOverviewTab({
           {
             value: 'contributions',
             label: 'Contributions',
+            badgeCount: eventTotals.pendingCount,
             activeTone: 'positive',
           },
           {
@@ -343,24 +373,24 @@ export function AdminOverviewTab({
 
       {section === 'members' && (
         <>
-          <Card variant="primary" padding="md" className="rounded-2xl">
-            <div className="flex items-center justify-between gap-2 mb-2">
+          <Card variant="primary" padding="sm" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                   <Crown className="w-3.5 h-3.5" />
                   {event.title}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-400">
                   {formatDateRange(event.start_date, event.end_date)}
                 </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400">Net Event Balance</p>
               <p
-                className={`text-2xl font-extrabold font-mono-num tracking-tight ${
+                className={`text-xl font-extrabold font-mono-num tracking-tight ${
                   eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-white'
                 }`}
               >
@@ -368,7 +398,7 @@ export function AdminOverviewTab({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <StatBox
                 label="Contributed"
                 value={formatINR(eventTotals.totalContro)}
@@ -406,28 +436,40 @@ export function AdminOverviewTab({
 
       {section === 'contributions' && (
         <>
-          <Card variant="primary" padding="md" className="rounded-2xl">
-            <div className="flex items-center justify-between gap-2 mb-2">
+          <Card variant="primary" padding="sm" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                   <ArrowDownLeft className="w-3.5 h-3.5" />
                   {event.title}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-400">
                   {formatDateRange(event.start_date, event.end_date)}
                 </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400">Recorded Contributions</p>
-              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
-                {formatINR(eventTotals.totalContro)}
-              </p>
+              <div className="flex items-baseline gap-2">
+                {eventControBreakdown.total > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setBreakdownOpen(true)}
+                    className="min-h-0 h-auto px-1.5 py-0.5 text-[11px] font-semibold text-slate-300 underline underline-offset-2 hover:bg-white/10 hover:text-white"
+                  >
+                    Breakdown
+                  </Button>
+                )}
+                <p className="text-xl font-extrabold font-mono-num tracking-tight text-white">
+                  {formatINR(eventTotals.totalContro)}
+                </p>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <StatBox
                 label={`Pending (${eventTotals.pendingCount})`}
                 value={formatINR(eventTotals.pendingAmount)}
@@ -461,28 +503,28 @@ export function AdminOverviewTab({
 
       {section === 'expenses' && (
         <>
-          <Card variant="primary" padding="md" className="rounded-2xl">
-            <div className="flex items-center justify-between gap-2 mb-2">
+          <Card variant="primary" padding="sm" className="rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                   <ArrowUpRight className="w-3.5 h-3.5" />
                   {event.title}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-400">
                   {formatDateRange(event.start_date, event.end_date)}
                 </p>
               </div>
               <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
 
-            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400">Total Spent</p>
-              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
+              <p className="text-xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(eventTotals.totalSpent)}
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <StatBox
                 label="Contributed"
                 value={formatINR(eventTotals.totalContro)}
@@ -527,7 +569,7 @@ export function AdminOverviewTab({
         type="search"
         placeholder={
           section === 'members'
-            ? 'Search member name or @username...'
+            ? 'Search member name...'
             : section === 'contributions'
             ? 'Search member, contributor, UTR, or note...'
             : 'Search item, member, or spent by...'
@@ -555,69 +597,63 @@ export function AdminOverviewTab({
             <EmptyState
               icon={<Wallet className="w-6 h-6 text-ink-muted" />}
               title="No matching members"
-              description="Try a different name or username."
+              description="Try a different name."
             />
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {memberSummaries.map((row) => {
-                const pct =
-                  row.totalContro > 0
-                    ? Math.round((row.totalSpent / row.totalContro) * 100)
-                    : 0;
                 const over = row.balance < 0;
                 return (
                   <Card
                     key={row.profile.id}
-                    padding="md"
+                    padding="sm"
                     onPress={() => setSelectedMemberId(row.profile.id)}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="text-sm font-extrabold text-ink truncate">
-                            {row.profile.name}
-                          </p>
-                          {row.profile.role === 'super_admin' && (
-                            <Badge variant="primary">Admin</Badge>
-                          )}
-                          {row.pendingAmount > 0 && (
-                            <Badge variant="secondary">
-                              Pending {formatINR(row.pendingAmount)}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-ink-muted">@{row.profile.username}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <p className="text-[13px] font-extrabold text-ink truncate">
+                          {row.profile.name}
+                        </p>
+                        {row.profile.role === 'super_admin' && (
+                          <Badge variant="primary">Admin</Badge>
+                        )}
+                        {row.pendingAmount > 0 && (
+                          <Badge variant="secondary">
+                            Pending {formatINR(row.pendingAmount)}
+                          </Badge>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <div className="text-right">
-                          <p className="text-xs font-semibold text-ink-subtle">Contributed</p>
-                          <p className="text-base font-extrabold font-mono-num text-positive-ink">
-                            {formatINR(row.totalContro)}
-                          </p>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-ink-subtle ml-1" />
+                        <p className="text-sm font-extrabold font-mono-num text-positive-ink">
+                          {formatINR(row.totalContro)}
+                        </p>
+                        <ChevronRight className="w-4 h-4 text-ink-subtle" />
                       </div>
                     </div>
 
-                    <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-xs">
+                    <div className="mt-1.5 pt-1.5 border-t border-border flex items-center justify-between text-[11px]">
                       <span className="text-ink-muted">
                         Spent:{' '}
                         <strong className="font-mono-num text-negative-ink">
                           {formatINR(row.totalSpent)}
                         </strong>{' '}
-                        <span className="text-ink-subtle">({row.expenseCount} items)</span>
+                        <span className="text-ink-subtle">({row.expenseCount})</span>
                       </span>
                       <span className="text-ink-muted">
-                        Balance:{' '}
+                        Bal:{' '}
                         <strong className={`font-mono-num ${over ? 'text-negative-ink' : 'text-ink'}`}>
                           {formatINR(row.balance)}
                         </strong>
                       </span>
                     </div>
 
-                    {row.totalContro > 0 && (
-                      <ProgressBar percent={pct} over={over} trackTone="light" className="mt-2" />
+                    {row.controBreakdown.fromAmount > 0 && (
+                      <ContributionBreakdownBox
+                        breakdown={row.controBreakdown}
+                        tone="light"
+                        className="mt-1.5"
+                      />
                     )}
                   </Card>
                 );
@@ -641,7 +677,8 @@ export function AdminOverviewTab({
                   <PaymentRequestRow
                     key={req.id}
                     item={req}
-                    memberTag={member ? `${member.name} (@${member.username})` : undefined}
+                    memberTag={member?.name}
+                    isBehalf={!isSelfContributor(req.contributor_name, member?.name)}
                     canDelete={isActiveEvent}
                     canReview={isActiveEvent}
                     reviewing={reviewingId === req.id}
@@ -675,7 +712,8 @@ export function AdminOverviewTab({
                   <ContributionRow
                     key={item.id}
                     item={item}
-                    memberTag={member ? `${member.name} (@${member.username})` : undefined}
+                    memberTag={member?.name}
+                    isBehalf={!isSelfContributor(item.contributor_name, member?.name)}
                     canEdit={isActiveEvent}
                     confirmDelete={confirmDeleteId === `c-${item.id}`}
                     deleting={deletingId === item.id}
@@ -710,7 +748,7 @@ export function AdminOverviewTab({
               <option value="all">All Members ({expenses.length})</option>
               {sortedMemberOptions.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} (@{m.username})
+                  {m.name}
                 </option>
               ))}
             </SelectField>
@@ -751,14 +789,16 @@ export function AdminOverviewTab({
               <div className="space-y-2.5">
                 {paginatedExpenses.map((item) => {
                   const member = profileMap.get(item.user_id);
+                  const memberTag = member?.name;
                   return (
                     <ExpenseRow
                       key={item.id}
                       item={item}
-                      memberTag={member ? `${member.name} (@${member.username})` : undefined}
+                      memberTag={memberTag}
                       canEdit={isActiveEvent}
                       confirmDelete={confirmDeleteId === `e-${item.id}`}
                       deleting={deletingId === item.id}
+                      onInspect={() => setInspectingExpense({ item, memberTag })}
                       onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
                       onCancelDelete={() => setConfirmDeleteId(null)}
                       onConfirmDelete={() => handleDeleteExpense(item.id)}
@@ -815,7 +855,7 @@ export function AdminOverviewTab({
         title={selectedMember ? `${selectedMember.name} — Summary` : ''}
         subtitle={
           selectedMember
-            ? `@${selectedMember.username} • ${event.title} (${formatDateRange(
+            ? `${event.title} (${formatDateRange(
                 event.start_date,
                 event.end_date
               )})`
@@ -864,6 +904,23 @@ export function AdminOverviewTab({
           />
         </>
       )}
+
+      <ExpenseDetailsModal
+        expense={inspectingExpense?.item ?? null}
+        memberTag={inspectingExpense?.memberTag}
+        onClose={() => setInspectingExpense(null)}
+      />
+
+      <CollectionBreakdownModal
+        open={breakdownOpen}
+        onClose={() => setBreakdownOpen(false)}
+        title="Collection Breakdown"
+        subtitle={`${event.title} (${event.event_year})`}
+        breakdown={eventControBreakdown}
+        pendingAmount={eventTotals.pendingAmount}
+        pendingCount={eventTotals.pendingCount}
+        showCollectedBy={true}
+      />
     </div>
   );
 }

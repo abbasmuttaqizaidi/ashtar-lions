@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
-  Crown,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -15,6 +14,8 @@ import { AdminMembersTab } from './components/AdminMembersTab';
 import { AdminOverviewTab } from './components/AdminOverviewTab';
 import { AuthScreen } from './components/AuthScreen';
 import { ExpenseModal } from './components/ExpenseModal';
+import { InstallAppBanner } from './components/InstallAppBanner';
+import { OfflineExpenseQueueBanner } from './components/OfflineExpenseQueueBanner';
 import { PersonalHisabView } from './components/PersonalHisabView';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -24,7 +25,6 @@ import {
   BottomNav,
   Button,
   EmptyState,
-  IconBox,
   IconButton,
   SelectField,
   type BottomNavItem,
@@ -106,10 +106,14 @@ function MainApp() {
     setDataError(null);
     try {
       const targetFilter = profile.role === 'super_admin' ? undefined : profile.id;
+      const expenseFilter =
+        profile.role === 'super_admin' || profile.can_view_shared_expenses
+          ? undefined
+          : profile.id;
       const [controRows, requestRows, expenseRows] = await Promise.all([
         fetchContributions(selectedEventId, targetFilter),
         fetchPaymentRequests(selectedEventId, targetFilter),
-        fetchExpenses(selectedEventId, targetFilter),
+        fetchExpenses(selectedEventId, expenseFilter),
       ]);
       setContributions(controRows);
       setPaymentRequests(requestRows);
@@ -143,8 +147,8 @@ function MainApp() {
   }, [profile, selectedEventId, loadEventLedger]);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadEventsAndProfiles(), loadEventLedger()]);
-  }, [loadEventsAndProfiles, loadEventLedger]);
+    await Promise.all([refreshProfile(), loadEventsAndProfiles(), loadEventLedger()]);
+  }, [refreshProfile, loadEventsAndProfiles, loadEventLedger]);
 
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
@@ -241,9 +245,11 @@ function MainApp() {
     return (
       <div className="min-h-dvh bg-canvas-outer flex items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3">
-          <IconBox variant="primary" size="lg" className="animate-pulse">
-            <Crown className="w-6 h-6" />
-          </IconBox>
+          <img
+            src="/brand-emblem.png"
+            alt="AshtarLions"
+            className="w-14 h-14 rounded-2xl object-cover shadow-md ring-1 ring-border animate-pulse"
+          />
           <p className="text-sm font-semibold text-ink-muted">Loading AshtarLions...</p>
         </div>
       </div>
@@ -258,9 +264,11 @@ function MainApp() {
     return (
       <div className="min-h-dvh bg-canvas-outer flex justify-center">
         <div className="w-full max-w-md bg-surface min-h-dvh p-6 flex flex-col items-center justify-center text-center">
-          <IconBox variant="primary" size="lg" className="mb-3">
-            <Crown className="w-6 h-6" />
-          </IconBox>
+          <img
+            src="/brand-emblem.png"
+            alt="AshtarLions"
+            className="w-14 h-14 rounded-2xl object-cover shadow-md ring-1 ring-border mb-3"
+          />
           <h2 className="text-base font-extrabold text-ink">Setting up your profile...</h2>
           <p className="text-xs text-ink-muted mt-1 leading-relaxed max-w-xs">
             If this persists, make sure <code className="font-mono">supabase/schema.sql</code> was
@@ -286,9 +294,11 @@ function MainApp() {
         <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-border px-4 pt-3 pb-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <IconBox variant="primary" size="sm" className="w-9 h-9">
-                <Crown className="w-5 h-5" />
-              </IconBox>
+              <img
+                src="/brand-emblem.png"
+                alt="AshtarLions"
+                className="w-9 h-9 rounded-xl object-cover shrink-0 shadow-xs ring-1 ring-border"
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h1 className="text-sm font-extrabold text-ink truncate">AshtarLions</h1>
@@ -296,9 +306,7 @@ function MainApp() {
                     {isSuperAdmin ? 'Super Admin' : 'Member'}
                   </Badge>
                 </div>
-                <p className="text-[11px] text-ink-muted truncate">
-                  {profile.name} (@{profile.username})
-                </p>
+                <p className="text-[11px] text-ink-muted truncate">{profile.name}</p>
               </div>
             </div>
 
@@ -351,6 +359,12 @@ function MainApp() {
         </header>
 
         <main className="flex-1 px-4 pt-4 pb-28">
+          <InstallAppBanner />
+          <OfflineExpenseQueueBanner
+            ownerProfileId={profile.id}
+            onSynced={isSuperAdmin ? refreshAll : loadEventLedger}
+          />
+
           {dataError && (
             <Alert variant="error" className="mb-4">
               {dataError}
@@ -428,6 +442,8 @@ function MainApp() {
               contributions={myContributions}
               paymentRequests={myPaymentRequests}
               expenses={myExpenses}
+              sharedExpenses={profile.can_view_shared_expenses ? eventExpenses : undefined}
+              canViewSharedExpenses={Boolean(profile.can_view_shared_expenses)}
               canEdit={selectedEvent.status === 'active'}
               initialSection={memberTab === 'contributions' ? 'contro' : 'expenses'}
               hideSectionTabs={true}

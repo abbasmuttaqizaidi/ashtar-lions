@@ -12,6 +12,7 @@ import {
   SelectField,
 } from '../design-system';
 import { saveContribution, savePaymentRequest } from '../lib/api';
+import { isSelfContributor } from '../lib/contributions';
 import { formatINR, formatShortDate, todayISO } from '../lib/format';
 import type { Contribution, PaymentMode, PaymentRequest, Profile } from '../types/database';
 
@@ -32,12 +33,6 @@ interface ContributionModalProps {
   isAdminDirect?: boolean;
   editingContribution?: Contribution | null;
   onSaved: () => Promise<void>;
-}
-
-function isSelfEntryName(entryName: string | null | undefined, expectedSelfName: string) {
-  const normalizedEntry = (entryName ?? '').trim().toLowerCase();
-  const normalizedSelf = expectedSelfName.trim().toLowerCase();
-  return !normalizedEntry || (normalizedSelf.length > 0 && normalizedEntry === normalizedSelf);
 }
 
 export function ContributionModal({
@@ -75,7 +70,7 @@ export function ContributionModal({
         (c) =>
           c.event_id === eventId &&
           c.user_id === userId &&
-          isSelfEntryName(c.contributor_name, expectedSelfName)
+          isSelfContributor(c.contributor_name, expectedSelfName)
       );
       if (hasApprovedSelf) return true;
       return paymentRequests.some(
@@ -83,7 +78,7 @@ export function ContributionModal({
           r.event_id === eventId &&
           r.user_id === userId &&
           r.status !== 'rejected' &&
-          isSelfEntryName(r.contributor_name, expectedSelfName)
+          isSelfContributor(r.contributor_name, expectedSelfName)
       );
     },
     [contributions, paymentRequests, eventId]
@@ -108,7 +103,7 @@ export function ContributionModal({
       const matchedMember = memberOptions?.find((m) => m.id === editingContribution.user_id);
       const expectedSelf = matchedMember?.name ?? defaultContributorName;
       const existingName = (editingContribution.contributor_name || '').trim();
-      if (existingName && !isSelfEntryName(existingName, expectedSelf)) {
+      if (existingName && !isSelfContributor(existingName, expectedSelf)) {
         setSource('from');
         setFromName(existingName);
       } else {
@@ -266,7 +261,7 @@ export function ContributionModal({
             >
               {memberOptions.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} (@{m.username})
+                  {m.name}
                 </option>
               ))}
             </SelectField>

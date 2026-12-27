@@ -1,15 +1,25 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Alert,
+  Badge,
   BottomSheet,
   Button,
+  Card,
   Collapsible,
   InputField,
   SelectField,
   TextareaField,
 } from '../design-system';
+import { useAuth } from '../context/AuthContext';
 import { saveExpense } from '../lib/api';
-import { formatShortDate, todayISO } from '../lib/format';
+import { formatINR, formatShortDate, todayISO } from '../lib/format';
+import {
+  clearExpenseFormDraft,
+  enqueueOfflineExpense,
+  isLikelyNetworkError,
+  loadExpenseFormDraft,
+  saveExpenseFormDraft,
+} from '../lib/offlineExpenses';
 import type { Expense, Profile } from '../types/database';
 
 interface ExpenseModalProps {
@@ -33,6 +43,7 @@ export function ExpenseModal({
   editing,
   onSaved,
 }: ExpenseModalProps) {
+  const { profile: authProfile } = useAuth();
   const [selectedUserId, setSelectedUserId] = useState(targetUserId);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
@@ -40,16 +51,29 @@ export function ExpenseModal({
   const [spentOn, setSpentOn] = useState(todayISO());
   const [note, setNote] = useState('');
   const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
+  const draftReadyRef = useRef(false);
+
+  const queueOwnerId = authProfile?.id ?? targetUserId;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      draftReadyRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setError(null);
     const isAdminOrEdit = Boolean(editing || (memberOptions && memberOptions.length > 0));
     setShowMoreDetails(isAdminOrEdit);
 
     if (editing) {
+      setRestoredDraft(false);
       setSelectedUserId(editing.user_id);
       setTitle(editing.title);
       setAmount(String(editing.amount));
@@ -59,14 +83,61 @@ export function ExpenseModal({
     } else {
       const initialMember =
         memberOptions?.find((m) => m.id === targetUserId) ?? memberOptions?.[0];
-      setSelectedUserId(initialMember?.id ?? targetUserId);
-      setTitle('');
-      setAmount('');
-      setSpentBy(initialMember?.name ?? defaultSpentBy);
-      setSpentOn(todayISO());
-      setNote('');
+      const fallbackUserId = initialMember?.id ?? targetUserId;
+      const fallbackSpentBy = initialMember?.name ?? defaultSpentBy;
+      const draft = loadExpenseFormDraft(eventId, queueOwnerId);
+
+      if (draft) {
+        const draftMemberValid =
+          draft.selectedUserId &&
+          memberOptions?.some((m) => m.id === draft.selectedUserId);
+        setSelectedUserId(draftMemberValid ? draft.selectedUserId! : fallbackUserId);
+        setTitle(draft.title);
+        setAmount(draft.amount);
+        setSpentBy(draft.spentBy || fallbackSpentBy);
+        setSpentOn(draft.spentOn || todayISO());
+        setNote(draft.note);
+        setRestoredDraft(true);
+      } else {
+        setSelectedUserId(fallbackUserId);
+        setTitle('');
+        setAmount('');
+        setSpentBy(fallbackSpentBy);
+        setSpentOn(todayISO());
+        setNote('');
+        setRestoredDraft(false);
+      }
     }
-  }, [open, editing, defaultSpentBy, targetUserId, memberOptions]);
+  }, [open, editing, defaultSpentBy, targetUserId, memberOptions, eventId, queueOwnerId]);
+
+  useEffect(() => {
+    if (!open || editing || !wasOpenRef.current) return;
+    if (!draftReadyRef.current) {
+      draftReadyRef.current = true;
+      return;
+    }
+    saveExpenseFormDraft(eventId, queueOwnerId, {
+      title,
+      amount,
+      spentBy,
+      spentOn,
+      note,
+      selectedUserId,
+    });
+  }, [open, editing, eventId, queueOwnerId, title, amount, spentBy, spentOn, note, selectedUserId]);
+
+  const handleDiscardDraft = () => {
+    clearExpenseFormDraft(eventId, queueOwnerId);
+    const initialMember =
+      memberOptions?.find((m) => m.id === targetUserId) ?? memberOptions?.[0];
+    setSelectedUserId(initialMember?.id ?? targetUserId);
+    setTitle('');
+    setAmount('');
+    setSpentBy(initialMember?.name ?? defaultSpentBy);
+    setSpentOn(todayISO());
+    setNote('');
+    setRestoredDraft(false);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,23 +151,46 @@ export function ExpenseModal({
       return;
     }
 
+    const expensePayload = {
+      event_id: eventId,
+      user_id: editing?.user_id ?? selectedUserId,
+      title: title.trim(),
+      amount: numericAmount,
+      category: editing?.category || 'General',
+      spent_by: (spentBy || defaultSpentBy).trim(),
+      note: note.trim(),
+      spent_on: spentOn,
+    };
+
+    if (!editing && typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineExpense(queueOwnerId, expensePayload);
+      clearExpenseFormDraft(eventId, queueOwnerId);
+      setRestoredDraft(false);
+      onClose();
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
       await saveExpense({
         id: editing?.id,
-        event_id: eventId,
-        user_id: editing?.user_id ?? selectedUserId,
-        title,
-        amount: numericAmount,
-        category: editing?.category || 'General',
-        spent_by: spentBy || defaultSpentBy,
-        note,
-        spent_on: spentOn,
+        ...expensePayload,
       });
+      if (!editing) {
+        clearExpenseFormDraft(eventId, queueOwnerId);
+        setRestoredDraft(false);
+      }
       await onSaved();
       onClose();
     } catch (err) {
+      if (!editing && isLikelyNetworkError(err)) {
+        enqueueOfflineExpense(queueOwnerId, expensePayload);
+        clearExpenseFormDraft(eventId, queueOwnerId);
+        setRestoredDraft(false);
+        onClose();
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Failed to save expense.');
     } finally {
       setSaving(false);
@@ -111,6 +205,15 @@ export function ExpenseModal({
       subtitle="Record what you spent for this event"
     >
       <form onSubmit={handleSubmit} className="space-y-3">
+        {!editing && restoredDraft && (
+          <Alert variant="neutral" className="flex items-center justify-between gap-2">
+            <span>Unsaved draft restored.</span>
+            <Button variant="ghost" size="sm" onClick={handleDiscardDraft}>
+              Discard
+            </Button>
+          </Alert>
+        )}
+
         {!editing && memberOptions && memberOptions.length > 0 && (
           <SelectField
             label="Member"
@@ -125,7 +228,7 @@ export function ExpenseModal({
           >
             {memberOptions.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} (@{m.username})
+                {m.name}
               </option>
             ))}
           </SelectField>
@@ -194,6 +297,89 @@ export function ExpenseModal({
           {saving ? 'Saving...' : editing ? 'Update Expense' : 'Save Expense'}
         </Button>
       </form>
+    </BottomSheet>
+  );
+}
+
+interface ExpenseDetailsModalProps {
+  expense: Expense | null;
+  memberTag?: string;
+  onClose: () => void;
+}
+
+export function ExpenseDetailsModal({
+  expense,
+  memberTag,
+  onClose,
+}: ExpenseDetailsModalProps) {
+  return (
+    <BottomSheet
+      open={Boolean(expense)}
+      onClose={onClose}
+      title="Expense Details"
+      subtitle="Read-only entry overview"
+    >
+      {expense && (
+        <div className="space-y-3">
+          <Card variant="subtle" padding="md">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                  Item / Description
+                </p>
+                <p className="text-base font-extrabold text-ink break-words mt-0.5">
+                  {expense.title}
+                </p>
+              </div>
+              <p className="text-xl font-extrabold font-mono-num text-negative-ink shrink-0">
+                -{formatINR(expense.amount)}
+              </p>
+            </div>
+          </Card>
+
+          <Card padding="md" className="divide-y divide-border py-1">
+            <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <span className="text-ink-muted font-medium">Spent On</span>
+              <span className="font-bold text-ink">{formatShortDate(expense.spent_on)}</span>
+            </div>
+            <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <span className="text-ink-muted font-medium">Spent By</span>
+              <span className="font-bold text-ink text-right break-words">
+                {expense.spent_by || '—'}
+              </span>
+            </div>
+            {memberTag && (
+              <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <span className="text-ink-muted font-medium">Account</span>
+                <span className="font-bold text-ink text-right break-words">{memberTag}</span>
+              </div>
+            )}
+            <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <span className="text-ink-muted font-medium">Category</span>
+              <Badge variant="secondary">{expense.category || 'General'}</Badge>
+            </div>
+            <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <span className="text-ink-muted font-medium">Recorded On</span>
+              <span className="font-semibold text-ink-muted">
+                {formatShortDate(expense.created_at)}
+              </span>
+            </div>
+          </Card>
+
+          <Card variant="subtle" padding="md">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted mb-1">
+              Notes
+            </p>
+            <p className="text-xs text-ink whitespace-pre-wrap break-words leading-relaxed">
+              {expense.note?.trim() ? expense.note : 'No notes provided.'}
+            </p>
+          </Card>
+
+          <Button variant="outline" size="md" fullWidth onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      )}
     </BottomSheet>
   );
 }

@@ -7,7 +7,6 @@ import type {
   PaymentMode,
   PaymentRequest,
   Profile,
-  UserRole,
 } from '../types/database';
 
 export async function fetchEvents(): Promise<AnnualEvent[]> {
@@ -287,10 +286,13 @@ export async function fetchAllProfiles(): Promise<Profile[]> {
   return (data ?? []) as Profile[];
 }
 
-export async function setMemberRole(userId: string, role: UserRole): Promise<void> {
-  const { error } = await supabase.rpc('set_member_role', {
+export async function setMemberExpenseSharing(
+  userId: string,
+  allowShare: boolean
+): Promise<void> {
+  const { error } = await supabase.rpc('set_member_expense_sharing', {
     target_user_id: userId,
-    new_role: role,
+    allow_share: allowShare,
   });
   if (error) throw new Error(error.message);
 }

@@ -9,12 +9,14 @@ import {
   Plus,
   Receipt,
   Trash2,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
 import {
   Alert,
   Badge,
+  BottomSheet,
   Button,
   Card,
   ConfirmInline,
@@ -31,6 +33,11 @@ import {
   deletePaymentRequest,
   reviewPaymentRequest,
 } from '../lib/api';
+import {
+  isSelfContributor,
+  summarizeContributions,
+  type ContributionBreakdown,
+} from '../lib/contributions';
 import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
 import {
   type AnnualEvent,
@@ -41,7 +48,7 @@ import {
   type Profile,
 } from '../types/database';
 import { ContributionModal } from './ContributionModal';
-import { ExpenseModal } from './ExpenseModal';
+import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
 
 export type LedgerSection = 'all' | 'contro' | 'expenses';
 
@@ -51,6 +58,8 @@ interface PersonalHisabViewProps {
   contributions: Contribution[];
   paymentRequests: PaymentRequest[];
   expenses: Expense[];
+  sharedExpenses?: Expense[];
+  canViewSharedExpenses?: boolean;
   canEdit: boolean;
   isSuperAdminView?: boolean;
   initialSection?: LedgerSection;
@@ -68,6 +77,8 @@ export function PersonalHisabView({
   contributions,
   paymentRequests,
   expenses,
+  sharedExpenses,
+  canViewSharedExpenses = false,
   canEdit,
   isSuperAdminView = false,
   initialSection = 'all',
@@ -75,13 +86,19 @@ export function PersonalHisabView({
   onRefresh,
 }: PersonalHisabViewProps) {
   const [section, setSection] = useState<LedgerSection>(initialSection);
+  const [expenseScope, setExpenseScope] = useState<'mine' | 'all'>('mine');
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [inspectingExpense, setInspectingExpense] = useState<{
+    item: Expense;
+    memberTag?: string;
+  } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const activeSection = hideSectionTabs ? initialSection : section;
@@ -94,6 +111,11 @@ export function PersonalHisabView({
   const pendingRequests = useMemo(
     () => paymentRequests.filter((r) => r.status === 'pending'),
     [paymentRequests]
+  );
+
+  const controBreakdown = useMemo(
+    () => summarizeContributions(contributions, ownerProfile.name),
+    [contributions, ownerProfile.name]
   );
 
   const totals = useMemo(() => {
@@ -193,9 +215,9 @@ export function PersonalHisabView({
   const isOverspent = totals.balance < 0;
 
   return (
-    <div className="space-y-4">
-      <Card variant="primary" padding="md" className="rounded-2xl">
-        <div className="flex items-center justify-between gap-2 mb-2">
+    <div className="space-y-3">
+      <Card variant="primary" padding="sm" className="rounded-2xl">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300 truncate">
               {activeSection === 'contro'
@@ -221,13 +243,25 @@ export function PersonalHisabView({
 
         {activeSection === 'contro' && (
           <>
-            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400 font-medium">Recorded</p>
-              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
-                {formatINR(totals.totalContro)}
-              </p>
+              <div className="flex items-baseline gap-2">
+                {controBreakdown.total > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setBreakdownOpen(true)}
+                    className="min-h-0 h-auto px-1.5 py-0.5 text-[11px] font-semibold text-slate-300 underline underline-offset-2 hover:bg-white/10 hover:text-white"
+                  >
+                    Breakdown
+                  </Button>
+                )}
+                <p className="text-xl font-extrabold font-mono-num tracking-tight text-white">
+                  {formatINR(totals.totalContro)}
+                </p>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <StatBox
                 label="Approved"
                 value={String(contributions.length)}
@@ -246,13 +280,13 @@ export function PersonalHisabView({
 
         {activeSection === 'expenses' && (
           <>
-            <div className="flex items-baseline justify-between gap-2 mb-2.5">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
               <p className="text-xs text-slate-400 font-medium">Total Spent</p>
-              <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
+              <p className="text-xl font-extrabold font-mono-num tracking-tight text-white">
                 {formatINR(totals.totalSpent)}
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <StatBox
                 label="Contributed"
                 value={formatINR(totals.totalContro)}
@@ -274,12 +308,12 @@ export function PersonalHisabView({
 
         {activeSection === 'all' && (
           <>
-            <div className="flex items-baseline justify-between gap-2 mb-2">
+            <div className="flex items-baseline justify-between gap-2 mb-1.5">
               <p className="text-xs text-slate-400 font-medium">
                 {isOverspent ? 'Overspent By' : 'Remaining Balance'}
               </p>
               <p
-                className={`text-2xl font-extrabold font-mono-num tracking-tight ${
+                className={`text-xl font-extrabold font-mono-num tracking-tight ${
                   isOverspent ? 'text-rose-400' : 'text-white'
                 }`}
               >
@@ -287,7 +321,7 @@ export function PersonalHisabView({
               </p>
             </div>
 
-            <div className="mb-2.5">
+            <div className="mb-2">
               <div className="flex justify-between text-[10px] text-slate-400 mb-1">
                 <span>Contribution Used</span>
                 <span className="font-mono-num font-semibold text-slate-200">
@@ -297,7 +331,7 @@ export function PersonalHisabView({
               <ProgressBar percent={totals.spentPct} over={isOverspent} trackTone="dark" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <StatBox
                 label="Contributed"
                 value={formatINR(totals.totalContro)}
@@ -417,6 +451,8 @@ export function PersonalHisabView({
                   <PaymentRequestRow
                     key={req.id}
                     item={req}
+                    memberTag={isSuperAdminView ? ownerProfile.name : undefined}
+                    isBehalf={!isSelfContributor(req.contributor_name, ownerProfile.name)}
                     canDelete={canEdit}
                     canReview={isSuperAdminView}
                     reviewing={reviewingId === req.id}
@@ -449,6 +485,7 @@ export function PersonalHisabView({
                   <ContributionRow
                     key={item.id}
                     item={item}
+                    isBehalf={!isSelfContributor(item.contributor_name, ownerProfile.name)}
                     canEdit={canEdit && isSuperAdminView}
                     confirmDelete={confirmDeleteId === `c-${item.id}`}
                     deleting={deletingId === item.id}
@@ -467,31 +504,87 @@ export function PersonalHisabView({
         )}
 
         {activeSection === 'expenses' && (
-          <div className="space-y-2.5">
-            {expenses.length === 0 ? (
-              <EmptyState
-                icon={<Receipt className="w-6 h-6 text-negative-ink" />}
-                title="No expenses listed yet"
-                description="Tap 'Add Expense' to list items spent for this event."
-              />
-            ) : (
-              expenses.map((item) => (
-                <ExpenseRow
-                  key={item.id}
-                  item={item}
-                  canEdit={canEdit}
-                  confirmDelete={confirmDeleteId === `e-${item.id}`}
-                  deleting={deletingId === item.id}
-                  onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
-                  onCancelDelete={() => setConfirmDeleteId(null)}
-                  onConfirmDelete={() => handleDeleteExpense(item.id)}
-                  onEdit={() => {
-                    setEditingExpense(item);
-                    setExpenseModalOpen(true);
-                  }}
+          <div className="space-y-3">
+            {canViewSharedExpenses && sharedExpenses && (
+              <div className="space-y-2">
+                <SegmentedTabs
+                  value={expenseScope}
+                  onChange={setExpenseScope}
+                  options={[
+                    {
+                      value: 'mine',
+                      label: `My Expenses (${expenses.length})`,
+                    },
+                    {
+                      value: 'all',
+                      label: `All Event Expenses (${sharedExpenses.length})`,
+                      activeTone: 'negative',
+                    },
+                  ]}
                 />
-              ))
+                {expenseScope === 'all' && sharedExpenses.length > 0 && (
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted px-0.5">
+                    <span>Shared Event Total</span>
+                    <span className="font-mono-num text-negative-ink font-bold">
+                      {formatINR(sharedExpenses.reduce((sum, item) => sum + item.amount, 0))}
+                    </span>
+                  </div>
+                )}
+              </div>
             )}
+
+            {(() => {
+              const displayedExpenses =
+                canViewSharedExpenses && expenseScope === 'all' && sharedExpenses
+                  ? sharedExpenses
+                  : expenses;
+              const showingSharedAll = canViewSharedExpenses && expenseScope === 'all';
+
+              if (displayedExpenses.length === 0) {
+                return (
+                  <EmptyState
+                    icon={<Receipt className="w-6 h-6 text-negative-ink" />}
+                    title="No expenses listed yet"
+                    description={
+                      showingSharedAll
+                        ? 'No expenses have been added for this event yet.'
+                        : "Tap '+' to list items spent for this event."
+                    }
+                  />
+                );
+              }
+
+              return (
+                <div className="space-y-2">
+                  {displayedExpenses.map((item) => {
+                    const isOwnItem = item.user_id === ownerProfile.id;
+                    const rowMemberTag = showingSharedAll
+                      ? item.spent_by || (isOwnItem ? ownerProfile.name : 'Member')
+                      : undefined;
+                    return (
+                      <ExpenseRow
+                        key={item.id}
+                        item={item}
+                        memberTag={rowMemberTag}
+                        canEdit={canEdit && (isSuperAdminView || isOwnItem)}
+                        confirmDelete={confirmDeleteId === `e-${item.id}`}
+                        deleting={deletingId === item.id}
+                        onInspect={() =>
+                          setInspectingExpense({ item, memberTag: rowMemberTag })
+                        }
+                        onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
+                        onCancelDelete={() => setConfirmDeleteId(null)}
+                        onConfirmDelete={() => handleDeleteExpense(item.id)}
+                        onEdit={() => {
+                          setEditingExpense(item);
+                          setExpenseModalOpen(true);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -507,6 +600,8 @@ export function PersonalHisabView({
                   <PaymentRequestRow
                     key={req.id}
                     item={req}
+                    memberTag={isSuperAdminView ? ownerProfile.name : undefined}
+                    isBehalf={!isSelfContributor(req.contributor_name, ownerProfile.name)}
                     canDelete={canEdit}
                     canReview={isSuperAdminView}
                     reviewing={reviewingId === req.id}
@@ -534,6 +629,7 @@ export function PersonalHisabView({
                     <ContributionRow
                       key={`c-${entry.data.id}`}
                       item={entry.data}
+                      isBehalf={!isSelfContributor(entry.data.contributor_name, ownerProfile.name)}
                       canEdit={canEdit && isSuperAdminView}
                       confirmDelete={confirmDeleteId === `c-${entry.data.id}`}
                       deleting={deletingId === entry.data.id}
@@ -552,6 +648,7 @@ export function PersonalHisabView({
                       canEdit={canEdit}
                       confirmDelete={confirmDeleteId === `e-${entry.data.id}`}
                       deleting={deletingId === entry.data.id}
+                      onInspect={() => setInspectingExpense({ item: entry.data })}
                       onRequestDelete={() => setConfirmDeleteId(`e-${entry.data.id}`)}
                       onCancelDelete={() => setConfirmDeleteId(null)}
                       onConfirmDelete={() => handleDeleteExpense(entry.data.id)}
@@ -590,6 +687,249 @@ export function PersonalHisabView({
         editing={editingExpense}
         onSaved={onRefresh}
       />
+
+      <ExpenseDetailsModal
+        expense={inspectingExpense?.item ?? null}
+        memberTag={inspectingExpense?.memberTag}
+        onClose={() => setInspectingExpense(null)}
+      />
+
+      <CollectionBreakdownModal
+        open={breakdownOpen}
+        onClose={() => setBreakdownOpen(false)}
+        title={`${ownerProfile.name} — Breakdown`}
+        subtitle={event.title}
+        breakdown={controBreakdown}
+        pendingAmount={totals.pendingAmount}
+        pendingCount={totals.pendingCount}
+      />
+    </div>
+  );
+}
+
+export function CollectionBreakdownModal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  breakdown,
+  pendingAmount = 0,
+  pendingCount = 0,
+  showCollectedBy = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  breakdown: ContributionBreakdown;
+  pendingAmount?: number;
+  pendingCount?: number;
+  showCollectedBy?: boolean;
+}) {
+  const totalCount = breakdown.selfCount + breakdown.fromCount;
+  return (
+    <BottomSheet open={open} onClose={onClose} title={title} subtitle={subtitle}>
+      <div className="space-y-3">
+        <Card variant="subtle" padding="md">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                Total Collected
+              </p>
+              <p className="text-[11px] text-ink-subtle font-mono-num">
+                {totalCount} approved {totalCount === 1 ? 'entry' : 'entries'}
+              </p>
+            </div>
+            <p className="text-xl font-extrabold font-mono-num text-positive-ink">
+              {formatINR(breakdown.total)}
+            </p>
+          </div>
+        </Card>
+
+        <Card padding="md" className="divide-y divide-border py-1">
+          <div className="py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="text-ink-muted font-medium">
+              Self ({breakdown.selfCount})
+            </span>
+            <span className="font-bold font-mono-num text-ink">
+              {formatINR(breakdown.selfAmount)}
+            </span>
+          </div>
+
+          <div className="py-2 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted font-medium">
+                From Others ({breakdown.fromCount})
+              </span>
+              <span className="font-bold font-mono-num text-positive-ink">
+                {formatINR(breakdown.fromAmount)}
+              </span>
+            </div>
+
+            {breakdown.fromPeople.length > 0 && (
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-canvas border-b border-border text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                      <th className="py-1.5 px-2.5">From</th>
+                      {showCollectedBy && <th className="py-1.5 px-2">Collected By</th>}
+                      <th className="py-1.5 px-2">Type</th>
+                      <th className="py-1.5 px-2.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-[11px] bg-surface">
+                    {breakdown.fromPeople.map((p) => (
+                      <tr key={p.name}>
+                        <td className="py-1.5 px-2.5 font-semibold text-ink">{p.name}</td>
+                        {showCollectedBy && (
+                          <td className="py-1.5 px-2 text-ink-muted">
+                            {p.collectedBy.length > 0 ? p.collectedBy.join(', ') : '—'}
+                          </td>
+                        )}
+                        <td className="py-1.5 px-2 text-ink-muted whitespace-nowrap">
+                          {p.modes.join(' / ')}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right font-bold font-mono-num text-ink whitespace-nowrap">
+                          {formatINR(p.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {breakdown.fromPeople.length > 1 && (
+                    <tfoot>
+                      <tr className="bg-canvas border-t border-border text-[11px] font-bold">
+                        <td
+                          className="py-1.5 px-2.5 text-ink-muted"
+                          colSpan={showCollectedBy ? 3 : 2}
+                        >
+                          Total
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right font-mono-num text-positive-ink whitespace-nowrap">
+                          {formatINR(breakdown.fromAmount)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Card padding="md" className="py-2.5">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
+            Payment Mode Summary
+          </p>
+          <div className="divide-y divide-border">
+            <div className="py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted font-medium">Online (UPI)</span>
+              <span className="font-bold font-mono-num text-ink">
+                {formatINR(breakdown.upiAmount)}
+              </span>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted font-medium">Cash</span>
+              <span className="font-bold font-mono-num text-ink">
+                {formatINR(breakdown.cashAmount)}
+              </span>
+            </div>
+            {breakdown.otherModeAmount > 0 && (
+              <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                <span className="text-ink-muted font-medium">Bank / Other</span>
+                <span className="font-bold font-mono-num text-ink">
+                  {formatINR(breakdown.otherModeAmount)}
+                </span>
+              </div>
+            )}
+            {pendingAmount > 0 && (
+              <div className="py-2 flex items-center justify-between gap-2 text-xs">
+                <span className="text-ink-muted font-medium">
+                  Pending Approval ({pendingCount})
+                </span>
+                <span className="font-bold font-mono-num text-ink-muted">
+                  {formatINR(pendingAmount)}
+                </span>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Button variant="outline" size="md" fullWidth onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </BottomSheet>
+  );
+}
+
+export function ContributionBreakdownBox({
+  breakdown,
+  tone = 'light',
+  showPeople = true,
+  showCollectedBy = false,
+  className = '',
+}: {
+  breakdown: ContributionBreakdown;
+  tone?: 'dark' | 'light';
+  showPeople?: boolean;
+  showCollectedBy?: boolean;
+  className?: string;
+}) {
+  if (breakdown.fromAmount <= 0) return null;
+
+  const isDark = tone === 'dark';
+
+  return (
+    <div
+      className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+        isDark
+          ? 'bg-white/5 border-white/10 text-slate-300'
+          : 'bg-canvas border-border text-ink-muted'
+      } ${className}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span>
+          Self ({breakdown.selfCount}):{' '}
+          <strong className={`font-mono-num ${isDark ? 'text-white' : 'text-ink'}`}>
+            {formatINR(breakdown.selfAmount)}
+          </strong>
+        </span>
+        <span>
+          From Others ({breakdown.fromCount}):{' '}
+          <strong className={`font-mono-num ${isDark ? 'text-emerald-300' : 'text-positive-ink'}`}>
+            {formatINR(breakdown.fromAmount)}
+          </strong>
+        </span>
+      </div>
+
+      {showPeople && breakdown.fromPeople.length > 0 && (
+        <div
+          className={`mt-1.5 pt-1.5 border-t space-y-1 ${
+            isDark ? 'border-white/10 text-slate-300' : 'border-border text-ink-muted'
+          }`}
+        >
+          {breakdown.fromPeople.map((p) => (
+            <div key={p.name} className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate">
+                {p.name}
+                {showCollectedBy && p.collectedBy.length > 0 && (
+                  <span className={isDark ? 'text-slate-400' : 'text-ink-subtle'}>
+                    {' '}
+                    • via {p.collectedBy.join(', ')}
+                  </span>
+                )}
+              </span>
+              <span
+                className={`font-bold font-mono-num shrink-0 ${
+                  isDark ? 'text-white' : 'text-ink'
+                }`}
+              >
+                {formatINR(p.amount)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -597,6 +937,7 @@ export function PersonalHisabView({
 export function PaymentRequestRow({
   item,
   memberTag,
+  isBehalf = false,
   canDelete,
   canReview = false,
   reviewing = false,
@@ -609,6 +950,7 @@ export function PaymentRequestRow({
 }: {
   item: PaymentRequest;
   memberTag?: string;
+  isBehalf?: boolean;
   canDelete: boolean;
   canReview?: boolean;
   reviewing?: boolean;
@@ -622,44 +964,53 @@ export function PaymentRequestRow({
   const isRejected = item.status === 'rejected';
   return (
     <Card padding="sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <IconBox variant={isRejected ? 'negative' : 'secondary'} size="md">
-            <Clock className="w-5 h-5" />
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <IconBox variant={isRejected ? 'negative' : 'secondary'} size="sm" className="mt-0.5">
+            <Clock className="w-4 h-4" />
           </IconBox>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-bold text-ink truncate">
+              <span className="text-[13px] font-bold text-ink truncate">
                 {item.contributor_name || 'Payment'}
               </span>
               <Badge variant={isRejected ? 'negative' : 'primary'}>
                 {isRejected ? 'Rejected' : 'Pending'}
               </Badge>
               <Badge variant="secondary">{item.payment_mode}</Badge>
+              {isBehalf && (
+                <Badge variant="primary" icon={<Users className="w-3 h-3" />}>
+                  From
+                </Badge>
+              )}
             </div>
-            <p className="text-xs text-ink-muted mt-0.5">
-              {memberTag ? `${memberTag} • ` : ''}
-              {formatShortDate(item.paid_on)}
-            </p>
-            {item.transaction_ref && (
-              <p className="text-[11px] font-mono-num text-ink-muted mt-1">
-                UTR / Ref: {item.transaction_ref}
-              </p>
-            )}
-            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
+            <div className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-0.5 min-w-0">
+              <span className="shrink-0 font-medium">{formatShortDate(item.paid_on)}</span>
+              {(isBehalf || memberTag) && (
+                <span className="truncate">
+                  •{' '}
+                  {isBehalf
+                    ? `From ${item.contributor_name || 'Other'}${
+                        memberTag ? ` • By ${memberTag}` : ''
+                      }`
+                    : memberTag}
+                </span>
+              )}
+            </div>
+            {item.note && <p className="text-[11px] text-ink-muted mt-0.5 truncate">{item.note}</p>}
           </div>
         </div>
 
         <div className="text-right shrink-0">
           <p
-            className={`text-base font-extrabold font-mono-num ${
+            className={`text-sm font-extrabold font-mono-num ${
               isRejected ? 'text-negative-ink line-through' : 'text-ink'
             }`}
           >
             +{formatINR(item.amount)}
           </p>
           {canDelete && !confirmDelete && (
-            <div className="flex items-center justify-end gap-1 mt-1.5">
+            <div className="flex items-center justify-end gap-1 mt-1">
               <IconButton
                 variant="danger"
                 size="sm"
@@ -674,11 +1025,15 @@ export function PaymentRequestRow({
       </div>
 
       {canReview && onReview && (
-        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink-muted">
-            {isRejected ? 'Payment rejected' : 'Awaiting admin approval'}
+        <div className="mt-2 pt-2 border-t border-border flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-ink-muted truncate">
+            {isRejected
+              ? 'Payment rejected'
+              : isBehalf
+              ? `On behalf of ${item.contributor_name || 'other'}`
+              : 'Awaiting approval'}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!isRejected && (
               <Button
                 variant="danger"
@@ -718,6 +1073,7 @@ export function PaymentRequestRow({
 export function ContributionRow({
   item,
   memberTag,
+  isBehalf = false,
   canEdit,
   confirmDelete,
   deleting,
@@ -728,6 +1084,7 @@ export function ContributionRow({
 }: {
   item: Contribution;
   memberTag?: string;
+  isBehalf?: boolean;
   canEdit: boolean;
   confirmDelete: boolean;
   deleting: boolean;
@@ -738,38 +1095,34 @@ export function ContributionRow({
 }) {
   return (
     <Card padding="sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <IconBox variant="positive" size="md">
-            <ArrowDownLeft className="w-5 h-5" />
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IconBox variant="positive" size="sm">
+            <ArrowDownLeft className="w-4 h-4" />
           </IconBox>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-bold text-ink truncate">
+              <span className="text-[13px] font-bold text-ink truncate">
                 {item.contributor_name || 'Contribution'}
               </span>
-              <Badge variant="positive">Approved</Badge>
               <Badge variant="secondary">{item.payment_mode}</Badge>
+              {isBehalf && <Badge variant="secondary">From</Badge>}
             </div>
-            <p className="text-xs text-ink-muted mt-0.5">
-              {memberTag ? `${memberTag} • ` : ''}
-              {formatShortDate(item.contributed_on)}
-            </p>
-            {item.transaction_ref && (
-              <p className="text-[11px] font-mono-num text-ink-muted mt-1">
-                UTR / Ref: {item.transaction_ref}
-              </p>
-            )}
-            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
+            <div className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-0.5 min-w-0">
+              <span className="shrink-0 font-medium">
+                {formatShortDate(item.contributed_on)}
+              </span>
+              {memberTag && <span className="truncate">• {memberTag}</span>}
+            </div>
           </div>
         </div>
 
-        <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-positive-ink">
+        <div className="flex items-center gap-2 shrink-0">
+          <p className="text-sm font-extrabold font-mono-num text-positive-ink">
             +{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
-            <div className="flex items-center justify-end gap-1 mt-1.5">
+            <div className="flex items-center gap-1">
               <IconButton
                 variant="secondary"
                 size="sm"
@@ -809,6 +1162,7 @@ export function ExpenseRow({
   canEdit,
   confirmDelete,
   deleting,
+  onInspect,
   onRequestDelete,
   onCancelDelete,
   onConfirmDelete,
@@ -819,40 +1173,45 @@ export function ExpenseRow({
   canEdit: boolean;
   confirmDelete: boolean;
   deleting: boolean;
+  onInspect?: () => void;
   onRequestDelete: () => void;
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
   onEdit: () => void;
 }) {
   return (
-    <Card padding="sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <IconBox variant="negative" size="md">
-            <ArrowUpRight className="w-5 h-5" />
+    <Card
+      padding="sm"
+      onClick={onInspect}
+      className={
+        onInspect ? 'cursor-pointer hover:border-border-strong transition-colors' : undefined
+      }
+    >
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IconBox variant="negative" size="sm">
+            <ArrowUpRight className="w-4 h-4" />
           </IconBox>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-ink break-words">{item.title}</p>
-            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-              <Badge variant="secondary">{item.category}</Badge>
-              <span className="text-xs text-ink-muted">{formatShortDate(item.spent_on)}</span>
+            <p className="text-[13px] font-bold text-ink truncate">{item.title}</p>
+            <div className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-0.5 min-w-0">
+              <span className="shrink-0 font-medium">{formatShortDate(item.spent_on)}</span>
+              {(memberTag || item.spent_by) && (
+                <span className="truncate">• {memberTag || item.spent_by}</span>
+              )}
             </div>
-            {(memberTag || item.spent_by) && (
-              <p className="text-[11px] text-ink-muted mt-1">
-                {memberTag ? `${memberTag} • ` : ''}
-                {item.spent_by ? `Spent by: ${item.spent_by}` : ''}
-              </p>
-            )}
-            {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
         </div>
 
-        <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-negative-ink">
+        <div className="flex items-center gap-2 shrink-0">
+          <p className="text-sm font-extrabold font-mono-num text-negative-ink">
             -{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
-            <div className="flex items-center justify-end gap-1 mt-1.5">
+            <div
+              className="flex items-center gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
               <IconButton variant="secondary" size="sm" onClick={onEdit} aria-label="Edit expense">
                 <Pencil className="w-3.5 h-3.5" />
               </IconButton>
@@ -870,12 +1229,14 @@ export function ExpenseRow({
       </div>
 
       {canEdit && confirmDelete && (
-        <ConfirmInline
-          prompt="Delete this expense?"
-          busy={deleting}
-          onCancel={onCancelDelete}
-          onConfirm={onConfirmDelete}
-        />
+        <div onClick={(e) => e.stopPropagation()}>
+          <ConfirmInline
+            prompt="Delete this expense?"
+            busy={deleting}
+            onCancel={onCancelDelete}
+            onConfirm={onConfirmDelete}
+          />
+        </div>
       )}
     </Card>
   );

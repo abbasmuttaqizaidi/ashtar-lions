@@ -14,8 +14,12 @@ create table if not exists ashtar_lions.profiles (
   name text not null check (char_length(trim(name)) >= 2),
   username text not null unique check (username = lower(trim(username)) and char_length(username) >= 3),
   role text not null default 'member' check (role in ('super_admin', 'member')),
+  can_view_shared_expenses boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table ashtar_lions.profiles
+  add column if not exists can_view_shared_expenses boolean not null default false;
 
 -- 2. Annual Events table (Super Admin controls dates & which single event is active)
 create table if not exists ashtar_lions.annual_events (
@@ -123,6 +127,23 @@ $$;
 
 grant execute on function ashtar_lions.is_super_admin() to authenticated;
 
+create or replace function ashtar_lions.can_view_shared_expenses()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select exists (
+    select 1
+    from ashtar_lions.profiles
+    where id = auth.uid()
+      and can_view_shared_expenses = true
+  );
+$$;
+
+grant execute on function ashtar_lions.can_view_shared_expenses() to authenticated;
+
 create or replace function ashtar_lions.ensure_oauth_profile()
 returns ashtar_lions.profiles
 language plpgsql
@@ -219,37 +240,27 @@ $$;
 
 grant execute on function ashtar_lions.set_active_event(uuid) to authenticated;
 
-create or replace function ashtar_lions.set_member_role(target_user_id uuid, new_role text)
+drop function if exists ashtar_lions.set_member_role(uuid, text);
+
+create or replace function ashtar_lions.set_member_expense_sharing(target_user_id uuid, allow_share boolean)
 returns void
 language plpgsql
 security definer
 set search_path = ashtar_lions, public
 as $$
-declare
-  admin_count integer;
 begin
   if not ashtar_lions.is_super_admin() then
-    raise exception 'Only Super Admin can change user roles.';
-  end if;
-
-  if new_role not in ('super_admin', 'member') then
-    raise exception 'Invalid role: %', new_role;
-  end if;
-
-  if target_user_id = auth.uid() and new_role <> 'super_admin' then
-    select count(*) into admin_count from ashtar_lions.profiles where role = 'super_admin';
-    if admin_count <= 1 then
-      raise exception 'Cannot demote the last remaining Super Admin.';
-    end if;
+    raise exception 'Only Super Admin can update expense sharing access.';
   end if;
 
   update ashtar_lions.profiles
-  set role = new_role
-  where id = target_user_id;
+  set can_view_shared_expenses = coalesce(allow_share, false)
+  where id = target_user_id
+    and role <> 'super_admin';
 end;
 $$;
 
-grant execute on function ashtar_lions.set_member_role(uuid, text) to authenticated;
+grant execute on function ashtar_lions.set_member_expense_sharing(uuid, boolean) to authenticated;
 
 -- Review a payment request: ONLY upon 'approved' does it record into ashtar_lions.contributions
 -- for that specific user and specific event.
@@ -377,7 +388,8 @@ drop function if exists ashtar_lions.is_username_available(text);
 drop function if exists ashtar_lions.guard_contribution_approval();
 drop function if exists ashtar_lions.review_contribution(uuid, text);
 
--- Prevent secondary users from escalating their own role via direct updates
+-- Prevent role changes from client sessions (admin cannot promote others to admin)
+-- and restrict shared expense toggle updates to Super Admin.
 create or replace function ashtar_lions.guard_profile_role_update()
 returns trigger
 language plpgsql
@@ -385,8 +397,13 @@ security definer
 set search_path = ashtar_lions, public
 as $$
 begin
-  if new.role is distinct from old.role and not ashtar_lions.is_super_admin() then
-    raise exception 'Only Super Admin can change roles.';
+  if new.role is distinct from old.role and auth.uid() is not null then
+    raise exception 'User roles cannot be changed.';
+  end if;
+  if new.can_view_shared_expenses is distinct from old.can_view_shared_expenses
+     and auth.uid() is not null
+     and not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can update expense sharing access.';
   end if;
   return new;
 end;
@@ -524,17 +541,20 @@ create policy "payment_requests_delete_own_or_admin"
     )
   );
 
--- Expenses: Members only see/manage expenses for the active event; Super Admin sees all
+-- Expenses: Members see their own expenses (or all active event expenses if shared by Super Admin)
 drop policy if exists "expenses_select_own_or_admin" on ashtar_lions.expenses;
 create policy "expenses_select_own_or_admin"
   on ashtar_lions.expenses for select
   using (
     ashtar_lions.is_super_admin()
     or (
-      user_id = auth.uid()
-      and exists (
+      exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
+      )
+      and (
+        user_id = auth.uid()
+        or ashtar_lions.can_view_shared_expenses()
       )
     )
   );

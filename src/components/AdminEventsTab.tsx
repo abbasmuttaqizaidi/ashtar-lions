@@ -159,8 +159,8 @@ export function AdminEventsTab({
   };
 
   return (
-    <div className="space-y-5">
-      <Card padding="md" className="rounded-3xl">
+    <div className="space-y-4">
+      <Card padding="sm" className="rounded-2xl">
         <form onSubmit={handleCreate} className="space-y-3">
           <div className="flex items-center gap-2.5">
             <IconBox variant="primary" size="sm">
@@ -255,7 +255,7 @@ export function AdminEventsTab({
             const isBusy = busyId === ev.id;
             const isActive = ev.status === 'active';
             return (
-              <Card key={ev.id} active={isSelected} padding="md">
+              <Card key={ev.id} active={isSelected} padding="sm">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

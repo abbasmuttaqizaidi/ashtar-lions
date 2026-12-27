@@ -21,9 +21,9 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
 
 const PADDING_CLASSES: Record<CardPadding, string> = {
   none: '',
-  sm: 'p-3',
-  md: 'p-3.5',
-  lg: 'p-4',
+  sm: 'p-2.5',
+  md: 'p-3',
+  lg: 'p-3.5',
 };
 
 export function Card({
