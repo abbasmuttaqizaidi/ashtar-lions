@@ -213,7 +213,7 @@ export function ContributionModal({
                 const matched = memberOptions.find((m) => m.id === nextId);
                 if (matched) setContributorName(matched.name);
               }}
-              className="min-h-[46px] text-sm font-medium"
+              className="min-h-[46px] font-medium"
             >
               {memberOptions.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -275,7 +275,7 @@ export function ContributionModal({
                 label="Mode"
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
-                className="min-h-[46px] text-sm font-medium"
+                className="min-h-[46px] font-medium"
               >
                 {PAYMENT_MODES.map((mode) => (
                   <option key={mode} value={mode}>

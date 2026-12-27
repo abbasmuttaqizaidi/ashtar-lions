@@ -17,7 +17,7 @@ export function InputField({
   ...props
 }: InputFieldProps) {
   return (
-    <div>
+    <div className="min-w-0">
       {label && (
         <label
           htmlFor={id}
@@ -26,7 +26,7 @@ export function InputField({
           {label}
         </label>
       )}
-      <div className="relative">
+      <div className="relative min-w-0">
         {leftAdornment && (
           <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-subtle flex items-center pointer-events-none">
             {leftAdornment}
@@ -34,7 +34,7 @@ export function InputField({
         )}
         <input
           id={id}
-          className={`w-full min-h-[46px] rounded-xl border border-border bg-canvas text-sm font-medium text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 ${
+          className={`w-full min-w-0 max-w-full min-h-[46px] rounded-xl border border-border bg-canvas text-base sm:text-sm font-medium text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 ${
             leftAdornment ? 'pl-10' : 'px-3.5'
           } ${rightAdornment ? 'pr-11' : 'pr-3.5'} ${className}`}
           {...props}
@@ -65,7 +65,7 @@ export function SelectField({
   ...props
 }: SelectFieldProps) {
   return (
-    <div>
+    <div className="min-w-0">
       {label && (
         <label
           htmlFor={id}
@@ -74,7 +74,7 @@ export function SelectField({
           {label}
         </label>
       )}
-      <div className="relative flex items-center">
+      <div className="relative flex items-center min-w-0">
         {leftAdornment && (
           <div className="absolute left-3 text-ink-subtle pointer-events-none flex items-center">
             {leftAdornment}
@@ -82,7 +82,7 @@ export function SelectField({
         )}
         <select
           id={id}
-          className={`w-full min-h-[42px] rounded-xl border border-border bg-canvas text-xs font-bold text-ink focus:bg-surface focus:border-primary focus:outline-none ${
+          className={`w-full min-w-0 max-w-full min-h-[44px] rounded-xl border border-border bg-canvas text-base sm:text-xs font-bold text-ink focus:bg-surface focus:border-primary focus:outline-none ${
             leftAdornment ? 'pl-9 pr-3' : 'px-3'
           } ${className}`}
           {...props}

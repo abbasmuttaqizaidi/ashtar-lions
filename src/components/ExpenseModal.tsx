@@ -111,7 +111,7 @@ export function ExpenseModal({
               const matched = memberOptions.find((m) => m.id === nextId);
               if (matched) setSpentBy(matched.name);
             }}
-            className="min-h-[46px] text-sm font-medium"
+            className="min-h-[46px] font-medium"
           >
             {memberOptions.map((m) => (
               <option key={m.id} value={m.id}>
@@ -157,7 +157,7 @@ export function ExpenseModal({
           label="Category"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="min-h-[46px] text-sm font-medium"
+          className="min-h-[46px] font-medium"
         >
           {EXPENSE_CATEGORIES.map((cat) => (
             <option key={cat} value={cat}>
