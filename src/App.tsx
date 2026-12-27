@@ -92,10 +92,7 @@ function MainApp() {
 
   const eventsQuery = useQuery({
     queryKey: ['events', profile?.id ?? '', isSuperAdmin],
-    queryFn: async () => {
-      const eventList = await fetchEvents();
-      return isSuperAdmin ? eventList : eventList.filter((e) => e.status === 'active');
-    },
+    queryFn: fetchEvents,
     enabled: Boolean(profile),
   });
 
@@ -113,14 +110,11 @@ function MainApp() {
 
   const resolvedSelectedEventId = useMemo(() => {
     if (!profile || events.length === 0) return '';
-    if (!isSuperAdmin) {
-      return events.find((e) => e.status === 'active')?.id ?? '';
-    }
     if (selectedEventId && events.some((e) => e.id === selectedEventId)) {
       return selectedEventId;
     }
     return (events.find((e) => e.status === 'active') ?? events[0])?.id ?? '';
-  }, [profile, events, isSuperAdmin, selectedEventId]);
+  }, [profile, events, selectedEventId]);
 
   const requestFilter = isSuperAdmin ? undefined : profile?.id;
   const controFilter =
@@ -386,7 +380,7 @@ function MainApp() {
             </div>
           </div>
 
-          {isSuperAdmin && events.length > 0 && (
+          {((isSuperAdmin && events.length > 0) || (!isSuperAdmin && events.length > 1)) && (
             <SelectField
               aria-label="Select Annual Event"
               value={resolvedSelectedEventId}
@@ -395,13 +389,18 @@ function MainApp() {
             >
               {events.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  {ev.title} ({ev.event_year}) — {ev.status === 'active' ? 'Current' : 'Inactive'}
+                  {ev.title} ({ev.event_year}) —{' '}
+                  {ev.status === 'active'
+                    ? 'Current'
+                    : isSuperAdmin
+                    ? 'Inactive'
+                    : 'Past (Read-only)'}
                 </option>
               ))}
             </SelectField>
           )}
 
-          {!isSuperAdmin && selectedEvent && (
+          {!isSuperAdmin && events.length === 1 && selectedEvent && (
             <div className="flex items-center justify-between gap-2 rounded-xl bg-canvas border border-border px-3 py-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <Calendar className="w-4 h-4 text-ink-muted shrink-0" />

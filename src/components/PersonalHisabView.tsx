@@ -180,7 +180,6 @@ export function PersonalHisabView({
     canViewSharedContributions &&
     Boolean(sharedContributions) &&
     controScope === 'all';
-  const activeControBreakdown = showingAllContros ? sharedControBreakdown : controBreakdown;
 
   const totals = useMemo(() => {
     const totalContro = contributions.reduce((sum, item) => sum + item.amount, 0);
@@ -312,7 +311,7 @@ export function PersonalHisabView({
                 {showingAllContros ? 'All Event Collected' : 'Recorded'}
               </p>
               <div className="flex items-baseline gap-2">
-                {activeControBreakdown.total > 0 && (
+                {!showingAllContros && controBreakdown.total > 0 && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -842,12 +841,11 @@ export function PersonalHisabView({
       <CollectionBreakdownModal
         open={breakdownOpen}
         onClose={() => setBreakdownOpen(false)}
-        title={showingAllContros ? 'Collection Breakdown' : `${ownerProfile.name} — Breakdown`}
+        title={`${ownerProfile.name} — Breakdown`}
         subtitle={event.title}
-        breakdown={activeControBreakdown}
-        pendingAmount={showingAllContros ? 0 : totals.pendingAmount}
-        pendingCount={showingAllContros ? 0 : totals.pendingCount}
-        showCollectedBy={showingAllContros}
+        breakdown={controBreakdown}
+        pendingAmount={totals.pendingAmount}
+        pendingCount={totals.pendingCount}
       />
 
       {selectedSharedMember && selectedSharedMemberBreakdown && (

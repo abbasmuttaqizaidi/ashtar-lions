@@ -164,6 +164,32 @@ $$;
 
 grant execute on function ashtar_lions.can_view_shared_contributions() to authenticated;
 
+create or replace function ashtar_lions.member_can_view_event(target_event_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select exists (
+    select 1 from ashtar_lions.contributions c
+    where c.event_id = target_event_id
+      and (c.user_id = auth.uid() or ashtar_lions.can_view_shared_contributions())
+  )
+  or exists (
+    select 1 from ashtar_lions.expenses x
+    where x.event_id = target_event_id
+      and (x.user_id = auth.uid() or ashtar_lions.can_view_shared_expenses())
+  )
+  or exists (
+    select 1 from ashtar_lions.payment_requests r
+    where r.event_id = target_event_id
+      and r.user_id = auth.uid()
+  );
+$$;
+
+grant execute on function ashtar_lions.member_can_view_event(uuid) to authenticated;
+
 create or replace function ashtar_lions.get_member_display_names()
 returns table (id uuid, name text)
 language plpgsql
@@ -505,7 +531,11 @@ create policy "events_select_authenticated"
   on ashtar_lions.annual_events for select
   using (
     auth.uid() is not null
-    and (ashtar_lions.is_super_admin() or status = 'active')
+    and (
+      ashtar_lions.is_super_admin()
+      or status = 'active'
+      or ashtar_lions.member_can_view_event(id)
+    )
   );
 
 drop policy if exists "events_insert_admin" on ashtar_lions.annual_events;
@@ -524,23 +554,15 @@ create policy "events_delete_admin"
   on ashtar_lions.annual_events for delete
   using (ashtar_lions.is_super_admin());
 
--- Contributions: Members see their own recorded payments (or all active event contributions if shared by Super Admin).
--- ONLY Super Admin (or review_payment_request RPC) can insert/update/delete.
+-- Contributions: Members can read their own recorded payments across active & past events
+-- (or all event contributions if shared by Super Admin). Writes are Super Admin only.
 drop policy if exists "contributions_select_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_select_own_or_admin"
   on ashtar_lions.contributions for select
   using (
     ashtar_lions.is_super_admin()
-    or (
-      exists (
-        select 1 from ashtar_lions.annual_events e
-        where e.id = event_id and e.status = 'active'
-      )
-      and (
-        user_id = auth.uid()
-        or ashtar_lions.can_view_shared_contributions()
-      )
-    )
+    or user_id = auth.uid()
+    or ashtar_lions.can_view_shared_contributions()
   );
 
 drop policy if exists "contributions_insert_own_or_admin" on ashtar_lions.contributions;
@@ -559,19 +581,14 @@ create policy "contributions_delete_own_or_admin"
   on ashtar_lions.contributions for delete
   using (ashtar_lions.is_super_admin());
 
--- Payment Requests: Members only see/submit/withdraw requests for the active event; Super Admin sees & reviews all
+-- Payment Requests: Members can read their own requests across active & past events;
+-- insert/delete only allowed on the active event. Super Admin sees & reviews all.
 drop policy if exists "payment_requests_select_own_or_admin" on ashtar_lions.payment_requests;
 create policy "payment_requests_select_own_or_admin"
   on ashtar_lions.payment_requests for select
   using (
     ashtar_lions.is_super_admin()
-    or (
-      user_id = auth.uid()
-      and exists (
-        select 1 from ashtar_lions.annual_events e
-        where e.id = event_id and e.status = 'active'
-      )
-    )
+    or user_id = auth.uid()
   );
 
 drop policy if exists "payment_requests_insert_own_or_admin" on ashtar_lions.payment_requests;
@@ -609,22 +626,15 @@ create policy "payment_requests_delete_own_or_admin"
     )
   );
 
--- Expenses: Members see their own expenses (or all active event expenses if shared by Super Admin)
+-- Expenses: Members can read their own expenses across active & past events
+-- (or all event expenses if shared by Super Admin). Writes remain restricted to the active event.
 drop policy if exists "expenses_select_own_or_admin" on ashtar_lions.expenses;
 create policy "expenses_select_own_or_admin"
   on ashtar_lions.expenses for select
   using (
     ashtar_lions.is_super_admin()
-    or (
-      exists (
-        select 1 from ashtar_lions.annual_events e
-        where e.id = event_id and e.status = 'active'
-      )
-      and (
-        user_id = auth.uid()
-        or ashtar_lions.can_view_shared_expenses()
-      )
-    )
+    or user_id = auth.uid()
+    or ashtar_lions.can_view_shared_expenses()
   );
 
 drop policy if exists "expenses_insert_own_or_admin" on ashtar_lions.expenses;
