@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type {
   AnnualEvent,
+  ApprovalStatus,
   Contribution,
   Expense,
   PaymentMode,
@@ -118,18 +119,25 @@ export async function saveContribution(input: {
   amount: number;
   contributor_name: string;
   payment_mode: PaymentMode;
+  transaction_ref?: string;
+  approval_status?: ApprovalStatus;
   note: string;
   contributed_on: string;
 }): Promise<void> {
-  const payload = {
+  const payload: Record<string, unknown> = {
     event_id: input.event_id,
     user_id: input.user_id,
     amount: input.amount,
     contributor_name: input.contributor_name.trim(),
     payment_mode: input.payment_mode,
+    transaction_ref: (input.transaction_ref ?? '').trim(),
     note: input.note.trim(),
     contributed_on: input.contributed_on,
   };
+
+  if (input.approval_status) {
+    payload.approval_status = input.approval_status;
+  }
 
   if (input.id) {
     const { error } = await supabase.from('contributions').update(payload).eq('id', input.id);
@@ -138,6 +146,17 @@ export async function saveContribution(input: {
     const { error } = await supabase.from('contributions').insert(payload);
     if (error) throw new Error(error.message);
   }
+}
+
+export async function reviewContribution(
+  contributionId: string,
+  status: ApprovalStatus
+): Promise<void> {
+  const { error } = await supabase.rpc('review_contribution', {
+    target_contribution_id: contributionId,
+    new_status: status,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export async function deleteContribution(id: string): Promise<void> {

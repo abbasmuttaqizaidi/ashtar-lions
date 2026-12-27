@@ -40,18 +40,41 @@ create unique index if not exists idx_al_single_active_event
   on ashtar_lions.annual_events ((true))
   where status = 'active';
 
--- 3. Contributions table
+-- 3. Contributions table (defaults to 'pending' until Super Admin approves)
 create table if not exists ashtar_lions.contributions (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
   user_id uuid not null references ashtar_lions.profiles(id) on delete cascade,
   amount numeric(12, 2) not null check (amount > 0),
   contributor_name text not null default '',
-  payment_mode text not null default 'Cash' check (payment_mode in ('Cash', 'UPI', 'Bank Transfer', 'Other')),
+  payment_mode text not null default 'UPI' check (payment_mode in ('Cash', 'UPI', 'Bank Transfer', 'Other')),
+  transaction_ref text not null default '',
+  approval_status text not null default 'pending' check (approval_status in ('pending', 'approved', 'rejected')),
+  reviewed_by uuid references ashtar_lions.profiles(id) on delete set null,
+  reviewed_at timestamptz,
   note text default '',
   contributed_on date not null default current_date,
   created_at timestamptz not null default now()
 );
+
+-- Migration safety if columns didn't exist on an earlier version
+alter table ashtar_lions.contributions add column if not exists transaction_ref text not null default '';
+alter table ashtar_lions.contributions add column if not exists approval_status text not null default 'pending';
+alter table ashtar_lions.contributions add column if not exists reviewed_by uuid references ashtar_lions.profiles(id) on delete set null;
+alter table ashtar_lions.contributions add column if not exists reviewed_at timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'chk_al_contributions_approval_status'
+      and conrelid = 'ashtar_lions.contributions'::regclass
+  ) then
+    alter table ashtar_lions.contributions
+      add constraint chk_al_contributions_approval_status
+      check (approval_status in ('pending', 'approved', 'rejected'));
+  end if;
+end $$;
 
 -- 4. Expenses table
 create table if not exists ashtar_lions.expenses (
@@ -228,6 +251,69 @@ $$;
 
 grant execute on function ashtar_lions.set_member_role(uuid, text) to authenticated;
 
+-- Super Admin approval / rejection RPC for contributions
+create or replace function ashtar_lions.review_contribution(target_contribution_id uuid, new_status text)
+returns void
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can approve or reject contributions.';
+  end if;
+
+  if new_status not in ('pending', 'approved', 'rejected') then
+    raise exception 'Invalid approval status: %', new_status;
+  end if;
+
+  update ashtar_lions.contributions
+  set approval_status = new_status,
+      reviewed_by = auth.uid(),
+      reviewed_at = now()
+  where id = target_contribution_id;
+end;
+$$;
+
+grant execute on function ashtar_lions.review_contribution(uuid, text) to authenticated;
+
+-- Force non-admin inserts to 'pending' and block members from changing approval_status
+create or replace function ashtar_lions.guard_contribution_approval()
+returns trigger
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if not ashtar_lions.is_super_admin() then
+    if tg_op = 'INSERT' then
+      new.approval_status := 'pending';
+      new.reviewed_by := null;
+      new.reviewed_at := null;
+    elsif tg_op = 'UPDATE' then
+      if new.approval_status is distinct from old.approval_status then
+        raise exception 'Only Super Admin can change payment approval status.';
+      end if;
+      -- Editing a rejected entry moves it back to pending review
+      if old.approval_status = 'rejected' then
+        new.approval_status := 'pending';
+        new.reviewed_by := null;
+        new.reviewed_at := null;
+      end if;
+    end if;
+  elsif tg_op = 'INSERT' and new.approval_status = 'approved' and new.reviewed_by is null then
+    new.reviewed_by := auth.uid();
+    new.reviewed_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_contribution_approval on ashtar_lions.contributions;
+create trigger trg_guard_contribution_approval
+  before insert or update on ashtar_lions.contributions
+  for each row execute function ashtar_lions.guard_contribution_approval();
+
 -- Clean up legacy username-signup trigger if present
 drop trigger if exists on_ashtar_lions_auth_user_created on auth.users;
 drop function if exists ashtar_lions.handle_new_user();
@@ -324,6 +410,7 @@ create policy "contributions_update_own_or_admin"
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
+      and approval_status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
@@ -334,6 +421,7 @@ create policy "contributions_update_own_or_admin"
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
+      and approval_status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
@@ -348,6 +436,7 @@ create policy "contributions_delete_own_or_admin"
     ashtar_lions.is_super_admin()
     or (
       user_id = auth.uid()
+      and approval_status <> 'approved'
       and exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'

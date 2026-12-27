@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, Crown, Plus, Receipt, Search, Users, Wallet } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
+  Clock,
+  Crown,
+  Plus,
+  Receipt,
+  Search,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -12,11 +23,12 @@ import {
   SegmentedTabs,
   StatBox,
 } from '../design-system';
-import { deleteContribution, deleteExpense } from '../lib/api';
+import { deleteContribution, deleteExpense, reviewContribution } from '../lib/api';
 import { formatDateRange, formatINR } from '../lib/format';
 import {
   EXPENSE_CATEGORIES,
   type AnnualEvent,
+  type ApprovalStatus,
   type Contribution,
   type Expense,
   type Profile,
@@ -34,13 +46,14 @@ interface AdminOverviewTabProps {
 }
 
 type AdminOverviewSection = 'members' | 'contributions' | 'expenses';
+type ApprovalFilter = 'all' | ApprovalStatus;
 
 interface MemberSummary {
   profile: Profile;
-  totalContro: number;
+  approvedContro: number;
+  pendingContro: number;
   totalSpent: number;
   balance: number;
-  controCount: number;
   expenseCount: number;
 }
 
@@ -52,6 +65,7 @@ export function AdminOverviewTab({
   onRefresh,
 }: AdminOverviewTabProps) {
   const [section, setSection] = useState<AdminOverviewSection>('members');
+  const [approvalFilter, setApprovalFilter] = useState<ApprovalFilter>('all');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -62,6 +76,7 @@ export function AdminOverviewTab({
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const profileMap = useMemo(() => {
@@ -71,13 +86,23 @@ export function AdminOverviewTab({
   }, [profiles]);
 
   const eventTotals = useMemo(() => {
-    const totalContro = contributions.reduce((sum, c) => sum + c.amount, 0);
+    const approvedContro = contributions
+      .filter((c) => c.approval_status === 'approved')
+      .reduce((sum, c) => sum + c.amount, 0);
+    const pendingContro = contributions
+      .filter((c) => c.approval_status === 'pending')
+      .reduce((sum, c) => sum + c.amount, 0);
+    const pendingCount = contributions.filter((c) => c.approval_status === 'pending').length;
     const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const netBalance = totalContro - totalSpent;
-    const contributorsCount = new Set(contributions.map((c) => c.user_id)).size;
+    const netBalance = approvedContro - totalSpent;
+    const contributorsCount = new Set(
+      contributions.filter((c) => c.approval_status === 'approved').map((c) => c.user_id)
+    ).size;
     const expenseCategoriesCount = new Set(expenses.map((e) => e.category)).size;
     return {
-      totalContro,
+      approvedContro,
+      pendingContro,
+      pendingCount,
       totalSpent,
       netBalance,
       contributorsCount,
@@ -86,10 +111,12 @@ export function AdminOverviewTab({
   }, [contributions, expenses]);
 
   const memberSummaries = useMemo<MemberSummary[]>(() => {
-    const controByUser = new Map<string, { sum: number; count: number }>();
+    const controByUser = new Map<string, { approved: number; pending: number }>();
     for (const c of contributions) {
-      const prev = controByUser.get(c.user_id) ?? { sum: 0, count: 0 };
-      controByUser.set(c.user_id, { sum: prev.sum + c.amount, count: prev.count + 1 });
+      const prev = controByUser.get(c.user_id) ?? { approved: 0, pending: 0 };
+      if (c.approval_status === 'approved') prev.approved += c.amount;
+      if (c.approval_status === 'pending') prev.pending += c.amount;
+      controByUser.set(c.user_id, prev);
     }
 
     const expenseByUser = new Map<string, { sum: number; count: number }>();
@@ -99,14 +126,14 @@ export function AdminOverviewTab({
     }
 
     const rows: MemberSummary[] = profiles.map((p) => {
-      const cStats = controByUser.get(p.id) ?? { sum: 0, count: 0 };
+      const cStats = controByUser.get(p.id) ?? { approved: 0, pending: 0 };
       const eStats = expenseByUser.get(p.id) ?? { sum: 0, count: 0 };
       return {
         profile: p,
-        totalContro: cStats.sum,
+        approvedContro: cStats.approved,
+        pendingContro: cStats.pending,
         totalSpent: eStats.sum,
-        balance: cStats.sum - eStats.sum,
-        controCount: cStats.count,
+        balance: cStats.approved - eStats.sum,
         expenseCount: eStats.count,
       };
     });
@@ -121,7 +148,8 @@ export function AdminOverviewTab({
       : rows;
 
     return filtered.sort((a, b) => {
-      if (b.totalContro !== a.totalContro) return b.totalContro - a.totalContro;
+      if (b.pendingContro !== a.pendingContro) return b.pendingContro - a.pendingContro;
+      if (b.approvedContro !== a.approvedContro) return b.approvedContro - a.approvedContro;
       if (b.totalSpent !== a.totalSpent) return b.totalSpent - a.totalSpent;
       return a.profile.name.localeCompare(b.profile.name);
     });
@@ -129,17 +157,19 @@ export function AdminOverviewTab({
 
   const filteredContributions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return contributions;
     return contributions.filter((c) => {
+      if (approvalFilter !== 'all' && c.approval_status !== approvalFilter) return false;
+      if (!q) return true;
       const member = profileMap.get(c.user_id);
       return (
         c.contributor_name.toLowerCase().includes(q) ||
+        c.transaction_ref.toLowerCase().includes(q) ||
         c.note.toLowerCase().includes(q) ||
         (member?.name.toLowerCase().includes(q) ?? false) ||
         (member?.username.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [contributions, profileMap, search]);
+  }, [contributions, approvalFilter, profileMap, search]);
 
   const filteredExpenses = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -176,6 +206,19 @@ export function AdminOverviewTab({
     () => (selectedMemberId ? expenses.filter((e) => e.user_id === selectedMemberId) : []),
     [expenses, selectedMemberId]
   );
+
+  const handleReviewContro = async (id: string, status: ApprovalStatus) => {
+    setReviewingId(id);
+    setActionError(null);
+    try {
+      await reviewContribution(id, status);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update approval status.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const handleDeleteContro = async (id: string) => {
     setDeletingId(id);
@@ -220,7 +263,10 @@ export function AdminOverviewTab({
           { value: 'members', label: 'Members' },
           {
             value: 'contributions',
-            label: `Contributions (${contributions.length})`,
+            label:
+              eventTotals.pendingCount > 0
+                ? `Contributions (${eventTotals.pendingCount} pending)`
+                : `Contributions (${contributions.length})`,
             activeTone: 'positive',
           },
           {
@@ -232,49 +278,73 @@ export function AdminOverviewTab({
       />
 
       {section === 'members' && (
-        <Card variant="primary" padding="lg">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
-              <Crown className="w-3.5 h-3.5" />
-              Super Admin • Full Event Pool
+        <>
+          <Card variant="primary" padding="lg">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-1.5 text-slate-300 text-[11px] font-bold uppercase tracking-wider">
+                <Crown className="w-3.5 h-3.5" />
+                Super Admin • Full Event Pool
+              </div>
+              <Badge variant="dark-surface">{event.event_year}</Badge>
             </div>
-            <Badge variant="dark-surface">{event.event_year}</Badge>
-          </div>
 
-          <h2 className="text-base font-bold text-white">{event.title}</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {formatDateRange(event.start_date, event.end_date)}
-          </p>
-
-          <div className="mt-3 mb-4">
-            <p className="text-xs text-slate-400">Net Event Balance</p>
-            <p
-              className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
-                eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-white'
-              }`}
-            >
-              {formatINR(eventTotals.netBalance)}
+            <h2 className="text-base font-bold text-white">{event.title}</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {formatDateRange(event.start_date, event.end_date)}
             </p>
-          </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <StatBox
-              label="Contributed"
-              value={formatINR(eventTotals.totalContro)}
-              tone="positive"
-            />
-            <StatBox
-              label="Total Spent"
-              value={formatINR(eventTotals.totalSpent)}
-              tone="negative"
-            />
-            <StatBox
-              label="Members"
-              value={`${eventTotals.contributorsCount} / ${profiles.length}`}
-              tone="neutral"
-            />
-          </div>
-        </Card>
+            <div className="mt-3 mb-4">
+              <p className="text-xs text-slate-400">Net Event Balance (Approved)</p>
+              <p
+                className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
+                  eventTotals.netBalance < 0 ? 'text-rose-400' : 'text-white'
+                }`}
+              >
+                {formatINR(eventTotals.netBalance)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <StatBox
+                label="Approved"
+                value={formatINR(eventTotals.approvedContro)}
+                tone="positive"
+              />
+              <StatBox
+                label="Total Spent"
+                value={formatINR(eventTotals.totalSpent)}
+                tone="negative"
+              />
+              <StatBox
+                label="Members"
+                value={`${eventTotals.contributorsCount} / ${profiles.length}`}
+                tone="neutral"
+              />
+            </div>
+          </Card>
+
+          {eventTotals.pendingCount > 0 && (
+            <Alert variant="neutral" icon={<Clock className="w-4 h-4 text-ink" />}>
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  <strong>{eventTotals.pendingCount}</strong> payment
+                  {eventTotals.pendingCount > 1 ? 's' : ''} ({formatINR(eventTotals.pendingContro)})
+                  waiting for approval.
+                </span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setSection('contributions');
+                    setApprovalFilter('pending');
+                  }}
+                >
+                  Review
+                </Button>
+              </div>
+            </Alert>
+          )}
+        </>
       )}
 
       {section === 'contributions' && (
@@ -294,18 +364,23 @@ export function AdminOverviewTab({
             </p>
 
             <div className="mt-3 mb-4">
-              <p className="text-xs text-slate-400">Total Contributed</p>
+              <p className="text-xs text-slate-400">Approved Contributed</p>
               <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
-                {formatINR(eventTotals.totalContro)}
+                {formatINR(eventTotals.approvedContro)}
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <StatBox label="Entries" value={String(contributions.length)} tone="positive" />
+              <StatBox
+                label={`Pending (${eventTotals.pendingCount})`}
+                value={formatINR(eventTotals.pendingContro)}
+                icon={<Clock className="w-3.5 h-3.5" />}
+                tone="neutral"
+              />
               <StatBox
                 label="Contributors"
                 value={`${eventTotals.contributorsCount} / ${profiles.length}`}
-                tone="neutral"
+                tone="positive"
               />
             </div>
           </Card>
@@ -324,6 +399,37 @@ export function AdminOverviewTab({
               Add Contribution
             </Button>
           )}
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            {(
+              [
+                { key: 'all', label: `All (${contributions.length})` },
+                { key: 'pending', label: `Pending (${eventTotals.pendingCount})` },
+                {
+                  key: 'approved',
+                  label: `Approved (${
+                    contributions.filter((c) => c.approval_status === 'approved').length
+                  })`,
+                },
+                {
+                  key: 'rejected',
+                  label: `Rejected (${
+                    contributions.filter((c) => c.approval_status === 'rejected').length
+                  })`,
+                },
+              ] as const
+            ).map((opt) => (
+              <Button
+                key={opt.key}
+                variant={approvalFilter === opt.key ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => setApprovalFilter(opt.key)}
+                className="shrink-0 rounded-lg"
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
         </>
       )}
 
@@ -387,7 +493,7 @@ export function AdminOverviewTab({
           section === 'members'
             ? 'Search member name or @username...'
             : section === 'contributions'
-            ? 'Search member, contributor, or note...'
+            ? 'Search member, contributor, UTR, or note...'
             : 'Search item, member, or spent by...'
         }
         value={search}
@@ -416,8 +522,8 @@ export function AdminOverviewTab({
             <div className="space-y-2.5">
               {memberSummaries.map((row) => {
                 const pct =
-                  row.totalContro > 0
-                    ? Math.round((row.totalSpent / row.totalContro) * 100)
+                  row.approvedContro > 0
+                    ? Math.round((row.totalSpent / row.approvedContro) * 100)
                     : 0;
                 const over = row.balance < 0;
                 return (
@@ -430,12 +536,17 @@ export function AdminOverviewTab({
                     <Card padding="md" className="hover:border-primary active:scale-[0.99] transition">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-sm font-extrabold text-ink truncate">
                               {row.profile.name}
                             </p>
                             {row.profile.role === 'super_admin' && (
                               <Badge variant="primary">Admin</Badge>
+                            )}
+                            {row.pendingContro > 0 && (
+                              <Badge variant="secondary">
+                                Pending {formatINR(row.pendingContro)}
+                              </Badge>
                             )}
                           </div>
                           <p className="text-xs text-ink-muted">@{row.profile.username}</p>
@@ -443,9 +554,9 @@ export function AdminOverviewTab({
 
                         <div className="flex items-center gap-1 shrink-0">
                           <div className="text-right">
-                            <p className="text-xs font-semibold text-ink-subtle">Contributed</p>
+                            <p className="text-xs font-semibold text-ink-subtle">Approved</p>
                             <p className="text-base font-extrabold font-mono-num text-positive">
-                              {formatINR(row.totalContro)}
+                              {formatINR(row.approvedContro)}
                             </p>
                           </div>
                           <ChevronRight className="w-4 h-4 text-ink-subtle ml-1" />
@@ -468,7 +579,7 @@ export function AdminOverviewTab({
                         </span>
                       </div>
 
-                      {row.totalContro > 0 && (
+                      {row.approvedContro > 0 && (
                         <ProgressBar percent={pct} over={over} trackTone="light" className="mt-2" />
                       )}
                     </Card>
@@ -485,8 +596,8 @@ export function AdminOverviewTab({
           {filteredContributions.length === 0 ? (
             <EmptyState
               icon={<Wallet className="w-6 h-6 text-positive" />}
-              title="No contributions recorded yet"
-              description="Contributions added by members or Super Admin will appear here."
+              title="No matching contributions"
+              description="Member QR payments and admin entries will appear here."
             />
           ) : (
             filteredContributions.map((item) => {
@@ -497,6 +608,9 @@ export function AdminOverviewTab({
                   item={item}
                   memberTag={member ? `${member.name} (@${member.username})` : undefined}
                   canEdit={true}
+                  canReview={true}
+                  reviewing={reviewingId === item.id}
+                  onReview={(status) => handleReviewContro(item.id, status)}
                   confirmDelete={confirmDeleteId === item.id}
                   deleting={deletingId === item.id}
                   onRequestDelete={() => setConfirmDeleteId(item.id)}
@@ -603,6 +717,7 @@ export function AdminOverviewTab({
             targetUserId={defaultMember.id}
             defaultContributorName={defaultMember.name}
             memberOptions={profiles}
+            allowDirectApprove={true}
             editing={editingContro}
             onSaved={onRefresh}
           />

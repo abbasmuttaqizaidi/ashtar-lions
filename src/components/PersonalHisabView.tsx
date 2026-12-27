@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Check,
+  Clock,
   Lock,
   Pencil,
   Plus,
   Receipt,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   Alert,
@@ -21,11 +24,12 @@ import {
   SegmentedTabs,
   StatBox,
 } from '../design-system';
-import { deleteContribution, deleteExpense } from '../lib/api';
+import { deleteContribution, deleteExpense, reviewContribution } from '../lib/api';
 import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
 import {
   EXPENSE_CATEGORIES,
   type AnnualEvent,
+  type ApprovalStatus,
   type Contribution,
   type Expense,
   type Profile,
@@ -69,17 +73,33 @@ export function PersonalHisabView({
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const activeSection = hideSectionTabs ? initialSection : section;
 
   const totals = useMemo(() => {
-    const totalContro = contributions.reduce((sum, item) => sum + item.amount, 0);
+    const approvedContro = contributions
+      .filter((c) => c.approval_status === 'approved')
+      .reduce((sum, item) => sum + item.amount, 0);
+    const pendingContro = contributions
+      .filter((c) => c.approval_status === 'pending')
+      .reduce((sum, item) => sum + item.amount, 0);
+    const approvedCount = contributions.filter((c) => c.approval_status === 'approved').length;
+    const pendingCount = contributions.filter((c) => c.approval_status === 'pending').length;
     const totalSpent = expenses.reduce((sum, item) => sum + item.amount, 0);
-    const balance = totalContro - totalSpent;
-    const spentPct = totalContro > 0 ? Math.round((totalSpent / totalContro) * 100) : 0;
-    return { totalContro, totalSpent, balance, spentPct };
+    const balance = approvedContro - totalSpent;
+    const spentPct = approvedContro > 0 ? Math.round((totalSpent / approvedContro) * 100) : 0;
+    return {
+      approvedContro,
+      pendingContro,
+      approvedCount,
+      pendingCount,
+      totalSpent,
+      balance,
+      spentPct,
+    };
   }, [contributions, expenses]);
 
   const filteredExpenses = useMemo(() => {
@@ -126,6 +146,19 @@ export function PersonalHisabView({
       setActionError(err instanceof Error ? err.message : 'Failed to delete entry.');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleReviewContro = async (id: string, status: ApprovalStatus) => {
+    setReviewingId(id);
+    setActionError(null);
+    try {
+      await reviewContribution(id, status);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update payment status.');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -179,23 +212,22 @@ export function PersonalHisabView({
         {activeSection === 'contro' && (
           <>
             <div className="mb-4">
-              <p className="text-xs text-slate-400 font-medium">Total Contributed</p>
+              <p className="text-xs text-slate-400 font-medium">Approved Contributions</p>
               <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
-                {formatINR(totals.totalContro)}
+                {formatINR(totals.approvedContro)}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <StatBox
-                label="Entries"
-                value={String(contributions.length)}
+                label="Approved"
+                value={String(totals.approvedCount)}
                 icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
                 tone="positive"
               />
               <StatBox
-                label="Latest Date"
-                value={
-                  contributions[0] ? formatShortDate(contributions[0].contributed_on) : 'None'
-                }
+                label={`Pending (${totals.pendingCount})`}
+                value={formatINR(totals.pendingContro)}
+                icon={<Clock className="w-3.5 h-3.5" />}
                 tone="neutral"
               />
             </div>
@@ -232,7 +264,7 @@ export function PersonalHisabView({
           <>
             <div className="mb-4">
               <p className="text-xs text-slate-400 font-medium">
-                {isOverspent ? 'Overspent By' : 'Remaining Balance'}
+                {isOverspent ? 'Overspent By' : 'Remaining Balance (Approved)'}
               </p>
               <p
                 className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
@@ -255,8 +287,8 @@ export function PersonalHisabView({
 
             <div className="grid grid-cols-2 gap-2.5">
               <StatBox
-                label="Total Contributed"
-                value={formatINR(totals.totalContro)}
+                label="Approved Contro"
+                value={formatINR(totals.approvedContro)}
                 icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
                 tone="positive"
               />
@@ -270,6 +302,14 @@ export function PersonalHisabView({
           </>
         )}
       </Card>
+
+      {activeSection !== 'expenses' && totals.pendingCount > 0 && (
+        <Alert variant="neutral" icon={<Clock className="w-4 h-4 text-ink" />}>
+          <strong>{formatINR(totals.pendingContro)}</strong> ({totals.pendingCount} payment
+          {totals.pendingCount > 1 ? 's' : ''}) pending Super Admin approval. Balance updates once
+          approved.
+        </Alert>
+      )}
 
       {!canEdit && (
         <Alert variant="neutral" icon={<Lock className="w-4 h-4" />}>
@@ -371,14 +411,17 @@ export function PersonalHisabView({
               <EmptyState
                 icon={<Wallet className="w-6 h-6 text-positive" />}
                 title="No contributions added yet"
-                description="Tap 'Add Contribution' to record how much you contributed for this event (e.g. ₹2,000)."
+                description="Tap 'Add Contribution' to pay via UPI QR and submit your payment for admin approval."
               />
             ) : (
               contributions.map((item) => (
                 <ContributionRow
                   key={item.id}
                   item={item}
-                  canEdit={canEdit}
+                  canEdit={canEdit && (isSuperAdminView || item.approval_status !== 'approved')}
+                  canReview={isSuperAdminView}
+                  reviewing={reviewingId === item.id}
+                  onReview={(status) => handleReviewContro(item.id, status)}
                   confirmDelete={confirmDeleteId === item.id}
                   deleting={deletingId === item.id}
                   onRequestDelete={() => setConfirmDeleteId(item.id)}
@@ -433,7 +476,7 @@ export function PersonalHisabView({
               <EmptyState
                 icon={<Wallet className="w-6 h-6 text-ink" />}
                 title="No entries for this event yet"
-                description="Start by adding your Contribution (e.g. ₹2,000), then list every Expense you make from it."
+                description="Start by adding your Contribution via UPI QR, then list every Expense you make from it."
               />
             ) : (
               timeline.map((entry) =>
@@ -441,7 +484,12 @@ export function PersonalHisabView({
                   <ContributionRow
                     key={`c-${entry.data.id}`}
                     item={entry.data}
-                    canEdit={canEdit}
+                    canEdit={
+                      canEdit && (isSuperAdminView || entry.data.approval_status !== 'approved')
+                    }
+                    canReview={isSuperAdminView}
+                    reviewing={reviewingId === entry.data.id}
+                    onReview={(status) => handleReviewContro(entry.data.id, status)}
                     confirmDelete={confirmDeleteId === entry.data.id}
                     deleting={deletingId === entry.data.id}
                     onRequestDelete={() => setConfirmDeleteId(entry.data.id)}
@@ -480,6 +528,7 @@ export function PersonalHisabView({
         eventId={event.id}
         targetUserId={ownerProfile.id}
         defaultContributorName={ownerProfile.name}
+        allowDirectApprove={isSuperAdminView}
         editing={editingContro}
         onSaved={onRefresh}
       />
@@ -501,6 +550,9 @@ export function ContributionRow({
   item,
   memberTag,
   canEdit,
+  canReview = false,
+  reviewing = false,
+  onReview,
   confirmDelete,
   deleting,
   onRequestDelete,
@@ -511,6 +563,9 @@ export function ContributionRow({
   item: Contribution;
   memberTag?: string;
   canEdit: boolean;
+  canReview?: boolean;
+  reviewing?: boolean;
+  onReview?: (status: ApprovalStatus) => void;
   confirmDelete: boolean;
   deleting: boolean;
   onRequestDelete: () => void;
@@ -518,11 +573,28 @@ export function ContributionRow({
   onConfirmDelete: () => void;
   onEdit: () => void;
 }) {
+  const statusBadge =
+    item.approval_status === 'approved' ? (
+      <Badge variant="positive">Approved</Badge>
+    ) : item.approval_status === 'rejected' ? (
+      <Badge variant="negative">Rejected</Badge>
+    ) : (
+      <Badge variant="primary">Pending</Badge>
+    );
+
   return (
     <Card padding="sm">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-positive-soft text-positive flex items-center justify-center shrink-0">
+          <div
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+              item.approval_status === 'approved'
+                ? 'bg-positive-soft text-positive'
+                : item.approval_status === 'rejected'
+                ? 'bg-negative-soft text-negative'
+                : 'bg-secondary text-ink'
+            }`}
+          >
             <ArrowDownLeft className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -530,18 +602,32 @@ export function ContributionRow({
               <span className="text-sm font-bold text-ink truncate">
                 {item.contributor_name || 'Contribution'}
               </span>
-              <Badge variant="positive">{item.payment_mode}</Badge>
+              {statusBadge}
+              <Badge variant="secondary">{item.payment_mode}</Badge>
             </div>
             <p className="text-xs text-ink-muted mt-0.5">
               {memberTag ? `${memberTag} • ` : ''}
               {formatShortDate(item.contributed_on)}
             </p>
+            {item.transaction_ref && (
+              <p className="text-[11px] font-mono-num text-ink-muted mt-1">
+                UTR / Ref: {item.transaction_ref}
+              </p>
+            )}
             {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-base font-extrabold font-mono-num text-positive">
+          <p
+            className={`text-base font-extrabold font-mono-num ${
+              item.approval_status === 'approved'
+                ? 'text-positive'
+                : item.approval_status === 'rejected'
+                ? 'text-negative line-through'
+                : 'text-ink'
+            }`}
+          >
             +{formatINR(item.amount)}
           </p>
           {canEdit && !confirmDelete && (
@@ -566,6 +652,58 @@ export function ContributionRow({
           )}
         </div>
       </div>
+
+      {canReview && onReview && item.approval_status === 'pending' && (
+        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-ink-muted">Awaiting admin approval</span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={reviewing}
+              onClick={() => onReview('rejected')}
+              icon={<X className="w-3.5 h-3.5" />}
+            >
+              Reject
+            </Button>
+            <Button
+              variant="positive"
+              size="sm"
+              disabled={reviewing}
+              onClick={() => onReview('approved')}
+              icon={<Check className="w-3.5 h-3.5" />}
+            >
+              Approve
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {canReview && onReview && item.approval_status !== 'pending' && (
+        <div className="mt-2.5 pt-2 border-t border-border flex items-center justify-end gap-1.5">
+          {item.approval_status === 'rejected' && (
+            <Button
+              variant="positive"
+              size="sm"
+              disabled={reviewing}
+              onClick={() => onReview('approved')}
+              icon={<Check className="w-3.5 h-3.5" />}
+            >
+              Approve
+            </Button>
+          )}
+          {item.approval_status === 'approved' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={reviewing}
+              onClick={() => onReview('pending')}
+            >
+              Mark Pending
+            </Button>
+          )}
+        </div>
+      )}
 
       {canEdit && confirmDelete && (
         <ConfirmInline

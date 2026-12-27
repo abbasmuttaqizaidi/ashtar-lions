@@ -4,6 +4,8 @@ export type EventStatus = 'active' | 'closed';
 
 export type PaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Other';
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export const EXPENSE_CATEGORIES = [
   'Food & Catering',
   'Decor & Tent',
@@ -42,6 +44,10 @@ export interface Contribution {
   amount: number;
   contributor_name: string;
   payment_mode: PaymentMode;
+  transaction_ref: string;
+  approval_status: ApprovalStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
   note: string;
   contributed_on: string;
   created_at: string;
