@@ -48,7 +48,6 @@ export function ContributionModal({
   const [amount, setAmount] = useState('');
   const [contributorName, setContributorName] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
-  const [transactionRef, setTransactionRef] = useState('');
   const [contributedOn, setContributedOn] = useState(todayISO());
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,14 +64,12 @@ export function ContributionModal({
       setAmount(String(editingContribution.amount));
       setContributorName(editingContribution.contributor_name || defaultContributorName);
       setPaymentMode(editingContribution.payment_mode || 'UPI');
-      setTransactionRef(editingContribution.transaction_ref || '');
       setContributedOn(editingContribution.contributed_on || todayISO());
     } else if (editingRequest) {
       setSelectedUserId(editingRequest.user_id);
       setAmount(String(editingRequest.amount));
       setContributorName(editingRequest.contributor_name || defaultContributorName);
       setPaymentMode(editingRequest.payment_mode === 'Cash' ? 'Cash' : 'UPI');
-      setTransactionRef(editingRequest.transaction_ref || '');
       setContributedOn(editingRequest.paid_on || todayISO());
     } else {
       const initialMember = memberOptions?.[0];
@@ -80,7 +77,6 @@ export function ContributionModal({
       setAmount('');
       setContributorName(initialMember?.name ?? defaultContributorName);
       setPaymentMode('UPI');
-      setTransactionRef('');
       setContributedOn(todayISO());
     }
   }, [
@@ -113,7 +109,7 @@ export function ContributionModal({
           amount: numericAmount,
           contributor_name: contributorName || defaultContributorName,
           payment_mode: paymentMode,
-          transaction_ref: transactionRef,
+          transaction_ref: editingContribution?.transaction_ref ?? '',
           note: editingContribution?.note ?? '',
           contributed_on: contributedOn,
         });
@@ -125,7 +121,7 @@ export function ContributionModal({
           amount: numericAmount,
           contributor_name: contributorName || defaultContributorName,
           payment_mode: paymentMode === 'Cash' ? 'Cash' : 'UPI',
-          transaction_ref: paymentMode === 'Cash' ? '' : transactionRef,
+          transaction_ref: editingRequest?.transaction_ref ?? '',
           note: editingRequest?.note ?? '',
           paid_on: contributedOn,
         });
@@ -290,16 +286,6 @@ export function ContributionModal({
             />
           </div>
 
-          {(isEditing || isAdminDirect) && paymentMode !== 'Cash' && (
-            <InputField
-              label="UPI Ref / UTR (Optional)"
-              type="text"
-              placeholder="e.g. 12-digit UTR number"
-              value={transactionRef}
-              onChange={(e) => setTransactionRef(e.target.value)}
-            />
-          )}
-
           {!isAdminDirect && !editingContribution && (
             <Alert
               variant="info"
@@ -415,14 +401,6 @@ export function ContributionModal({
           >
             Open UPI App on This Phone
           </ButtonLink>
-
-          <InputField
-            label="UPI Transaction ID / UTR (Optional)"
-            type="text"
-            placeholder="Paste 12-digit UTR after paying"
-            value={transactionRef}
-            onChange={(e) => setTransactionRef(e.target.value)}
-          />
 
           <Alert variant="neutral">
             Status stays <strong>Pending</strong>. Your contribution will be recorded for this event
