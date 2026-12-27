@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, BottomSheet, Button, InputField, SelectField } from '../design-system';
 import { saveContribution } from '../lib/api';
 import { todayISO } from '../lib/format';
-import type { Contribution, PaymentMode } from '../types/database';
+import type { Contribution, PaymentMode, Profile } from '../types/database';
 
 const PAYMENT_MODES: PaymentMode[] = ['Cash', 'UPI', 'Bank Transfer', 'Other'];
 
@@ -12,6 +12,7 @@ interface ContributionModalProps {
   eventId: string;
   targetUserId: string;
   defaultContributorName: string;
+  memberOptions?: Profile[];
   editing: Contribution | null;
   onSaved: () => Promise<void>;
 }
@@ -22,9 +23,11 @@ export function ContributionModal({
   eventId,
   targetUserId,
   defaultContributorName,
+  memberOptions,
   editing,
   onSaved,
 }: ContributionModalProps) {
+  const [selectedUserId, setSelectedUserId] = useState(targetUserId);
   const [amount, setAmount] = useState('');
   const [contributorName, setContributorName] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
@@ -37,19 +40,22 @@ export function ContributionModal({
     if (!open) return;
     setError(null);
     if (editing) {
+      setSelectedUserId(editing.user_id);
       setAmount(String(editing.amount));
       setContributorName(editing.contributor_name || defaultContributorName);
       setPaymentMode(editing.payment_mode || 'Cash');
       setContributedOn(editing.contributed_on || todayISO());
       setNote(editing.note || '');
     } else {
+      const initialMember = memberOptions?.[0];
+      setSelectedUserId(initialMember?.id ?? targetUserId);
       setAmount('');
-      setContributorName(defaultContributorName);
+      setContributorName(initialMember?.name ?? defaultContributorName);
       setPaymentMode('Cash');
       setContributedOn(todayISO());
       setNote('');
     }
-  }, [open, editing, defaultContributorName]);
+  }, [open, editing, defaultContributorName, targetUserId, memberOptions]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -65,7 +71,7 @@ export function ContributionModal({
       await saveContribution({
         id: editing?.id,
         event_id: eventId,
-        user_id: editing?.user_id ?? targetUserId,
+        user_id: editing?.user_id ?? selectedUserId,
         amount: numericAmount,
         contributor_name: contributorName || defaultContributorName,
         payment_mode: paymentMode,
@@ -89,6 +95,26 @@ export function ContributionModal({
       subtitle="Record money contributed for this annual event"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {!editing && memberOptions && memberOptions.length > 0 && (
+          <SelectField
+            label="Member"
+            value={selectedUserId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedUserId(nextId);
+              const matched = memberOptions.find((m) => m.id === nextId);
+              if (matched) setContributorName(matched.name);
+            }}
+            className="min-h-[46px] text-sm font-medium"
+          >
+            {memberOptions.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} (@{m.username})
+              </option>
+            ))}
+          </SelectField>
+        )}
+
         <InputField
           label="Amount (₹)"
           type="number"

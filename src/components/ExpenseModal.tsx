@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, BottomSheet, Button, InputField, SelectField } from '../design-system';
 import { saveExpense } from '../lib/api';
 import { todayISO } from '../lib/format';
-import { EXPENSE_CATEGORIES, type Expense } from '../types/database';
+import { EXPENSE_CATEGORIES, type Expense, type Profile } from '../types/database';
 
 interface ExpenseModalProps {
   open: boolean;
@@ -10,6 +10,7 @@ interface ExpenseModalProps {
   eventId: string;
   targetUserId: string;
   defaultSpentBy: string;
+  memberOptions?: Profile[];
   editing: Expense | null;
   onSaved: () => Promise<void>;
 }
@@ -20,9 +21,11 @@ export function ExpenseModal({
   eventId,
   targetUserId,
   defaultSpentBy,
+  memberOptions,
   editing,
   onSaved,
 }: ExpenseModalProps) {
+  const [selectedUserId, setSelectedUserId] = useState(targetUserId);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
@@ -36,6 +39,7 @@ export function ExpenseModal({
     if (!open) return;
     setError(null);
     if (editing) {
+      setSelectedUserId(editing.user_id);
       setTitle(editing.title);
       setAmount(String(editing.amount));
       setCategory(editing.category || EXPENSE_CATEGORIES[0]);
@@ -43,14 +47,16 @@ export function ExpenseModal({
       setSpentOn(editing.spent_on || todayISO());
       setNote(editing.note || '');
     } else {
+      const initialMember = memberOptions?.[0];
+      setSelectedUserId(initialMember?.id ?? targetUserId);
       setTitle('');
       setAmount('');
       setCategory(EXPENSE_CATEGORIES[0]);
-      setSpentBy(defaultSpentBy);
+      setSpentBy(initialMember?.name ?? defaultSpentBy);
       setSpentOn(todayISO());
       setNote('');
     }
-  }, [open, editing, defaultSpentBy]);
+  }, [open, editing, defaultSpentBy, targetUserId, memberOptions]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -70,7 +76,7 @@ export function ExpenseModal({
       await saveExpense({
         id: editing?.id,
         event_id: eventId,
-        user_id: editing?.user_id ?? targetUserId,
+        user_id: editing?.user_id ?? selectedUserId,
         title,
         amount: numericAmount,
         category,
@@ -95,6 +101,26 @@ export function ExpenseModal({
       subtitle="List what you spent from your event contribution"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {!editing && memberOptions && memberOptions.length > 0 && (
+          <SelectField
+            label="Member"
+            value={selectedUserId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedUserId(nextId);
+              const matched = memberOptions.find((m) => m.id === nextId);
+              if (matched) setSpentBy(matched.name);
+            }}
+            className="min-h-[46px] text-sm font-medium"
+          >
+            {memberOptions.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} (@{m.username})
+              </option>
+            ))}
+          </SelectField>
+        )}
+
         <InputField
           label="Item / Expense Description"
           type="text"

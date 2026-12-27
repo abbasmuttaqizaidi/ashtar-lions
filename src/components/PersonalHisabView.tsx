@@ -87,6 +87,11 @@ export function PersonalHisabView({
     return expenses.filter((item) => item.category === categoryFilter);
   }, [expenses, categoryFilter]);
 
+  const filteredExpenseTotal = useMemo(
+    () => filteredExpenses.reduce((sum, item) => sum + item.amount, 0),
+    [filteredExpenses]
+  );
+
   const timeline = useMemo<TimelineItem[]>(() => {
     const items: TimelineItem[] = [
       ...contributions.map((c) => ({
@@ -139,6 +144,10 @@ export function PersonalHisabView({
   };
 
   const isOverspent = totals.balance < 0;
+  const usedCategoriesCount = useMemo(
+    () => new Set(expenses.map((item) => item.category)).size,
+    [expenses]
+  );
 
   return (
     <div className="space-y-4">
@@ -146,7 +155,17 @@ export function PersonalHisabView({
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-              {isSuperAdminView ? `${ownerProfile.name} — Entries` : 'Contribution & Expense Summary'}
+              {activeSection === 'contro'
+                ? isSuperAdminView
+                  ? `${ownerProfile.name} — Contributions`
+                  : 'Contributions'
+                : activeSection === 'expenses'
+                ? isSuperAdminView
+                  ? `${ownerProfile.name} — Expenses`
+                  : 'Expenses'
+                : isSuperAdminView
+                ? `${ownerProfile.name} — Entries`
+                : 'Contribution & Expense Summary'}
             </p>
             <p className="text-xs text-slate-400">
               {event.title} • {formatDateRange(event.start_date, event.end_date)}
@@ -157,41 +176,99 @@ export function PersonalHisabView({
           </Badge>
         </div>
 
-        <div className="mb-4">
-          <p className="text-xs text-slate-400 font-medium">
-            {isOverspent ? 'Overspent By' : 'Remaining Balance'}
-          </p>
-          <p
-            className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
-              isOverspent ? 'text-rose-400' : 'text-white'
-            }`}
-          >
-            {formatINR(Math.abs(totals.balance))}
-          </p>
-        </div>
+        {activeSection === 'contro' && (
+          <>
+            <div className="mb-4">
+              <p className="text-xs text-slate-400 font-medium">Total Contributed</p>
+              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+                {formatINR(totals.totalContro)}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <StatBox
+                label="Entries"
+                value={String(contributions.length)}
+                icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
+                tone="positive"
+              />
+              <StatBox
+                label="Latest Date"
+                value={
+                  contributions[0] ? formatShortDate(contributions[0].contributed_on) : 'None'
+                }
+                tone="neutral"
+              />
+            </div>
+          </>
+        )}
 
-        <div className="mb-4">
-          <div className="flex justify-between text-[11px] text-slate-400 mb-1.5">
-            <span>Contribution Used</span>
-            <span className="font-mono-num font-semibold text-slate-200">{totals.spentPct}%</span>
-          </div>
-          <ProgressBar percent={totals.spentPct} over={isOverspent} trackTone="dark" />
-        </div>
+        {activeSection === 'expenses' && (
+          <>
+            <div className="mb-4">
+              <p className="text-xs text-slate-400 font-medium">
+                {categoryFilter === 'All' ? 'Total Spent' : `${categoryFilter} Spent`}
+              </p>
+              <p className="text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 text-white">
+                {formatINR(categoryFilter === 'All' ? totals.totalSpent : filteredExpenseTotal)}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <StatBox
+                label="Items"
+                value={String(filteredExpenses.length)}
+                icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+                tone="negative"
+              />
+              <StatBox
+                label="Categories"
+                value={String(usedCategoriesCount)}
+                tone="neutral"
+              />
+            </div>
+          </>
+        )}
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <StatBox
-            label="Total Contributed"
-            value={formatINR(totals.totalContro)}
-            icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
-            tone="positive"
-          />
-          <StatBox
-            label="Total Spent"
-            value={formatINR(totals.totalSpent)}
-            icon={<ArrowUpRight className="w-3.5 h-3.5" />}
-            tone="negative"
-          />
-        </div>
+        {activeSection === 'all' && (
+          <>
+            <div className="mb-4">
+              <p className="text-xs text-slate-400 font-medium">
+                {isOverspent ? 'Overspent By' : 'Remaining Balance'}
+              </p>
+              <p
+                className={`text-3xl font-extrabold font-mono-num tracking-tight mt-0.5 ${
+                  isOverspent ? 'text-rose-400' : 'text-white'
+                }`}
+              >
+                {formatINR(Math.abs(totals.balance))}
+              </p>
+            </div>
+
+            <div className="mb-4">
+              <div className="flex justify-between text-[11px] text-slate-400 mb-1.5">
+                <span>Contribution Used</span>
+                <span className="font-mono-num font-semibold text-slate-200">
+                  {totals.spentPct}%
+                </span>
+              </div>
+              <ProgressBar percent={totals.spentPct} over={isOverspent} trackTone="dark" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <StatBox
+                label="Total Contributed"
+                value={formatINR(totals.totalContro)}
+                icon={<ArrowDownLeft className="w-3.5 h-3.5" />}
+                tone="positive"
+              />
+              <StatBox
+                label="Total Spent"
+                value={formatINR(totals.totalSpent)}
+                icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+                tone="negative"
+              />
+            </div>
+          </>
+        )}
       </Card>
 
       {!canEdit && (
@@ -200,7 +277,37 @@ export function PersonalHisabView({
         </Alert>
       )}
 
-      {canEdit && (
+      {canEdit && activeSection === 'contro' && (
+        <Button
+          variant="positive"
+          size="md"
+          fullWidth
+          icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
+          onClick={() => {
+            setEditingContro(null);
+            setControModalOpen(true);
+          }}
+        >
+          Add Contribution
+        </Button>
+      )}
+
+      {canEdit && activeSection === 'expenses' && (
+        <Button
+          variant="primary"
+          size="md"
+          fullWidth
+          icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
+          onClick={() => {
+            setEditingExpense(null);
+            setExpenseModalOpen(true);
+          }}
+        >
+          Add Expense
+        </Button>
+      )}
+
+      {canEdit && activeSection === 'all' && (
         <div className="grid grid-cols-2 gap-3">
           <Button
             variant="positive"
@@ -297,7 +404,7 @@ export function PersonalHisabView({
                     ? 'No expenses listed yet'
                     : `No expenses in ${categoryFilter}`
                 }
-                description="Tap 'Add Expense' to list items you purchased from your contribution."
+                description="Tap 'Add Expense' to list items spent for this event."
               />
             ) : (
               filteredExpenses.map((item) => (
@@ -390,8 +497,9 @@ export function PersonalHisabView({
   );
 }
 
-function ContributionRow({
+export function ContributionRow({
   item,
+  memberTag,
   canEdit,
   confirmDelete,
   deleting,
@@ -401,6 +509,7 @@ function ContributionRow({
   onEdit,
 }: {
   item: Contribution;
+  memberTag?: string;
   canEdit: boolean;
   confirmDelete: boolean;
   deleting: boolean;
@@ -424,7 +533,8 @@ function ContributionRow({
               <Badge variant="positive">{item.payment_mode}</Badge>
             </div>
             <p className="text-xs text-ink-muted mt-0.5">
-              Contribution • {formatShortDate(item.contributed_on)}
+              {memberTag ? `${memberTag} • ` : ''}
+              {formatShortDate(item.contributed_on)}
             </p>
             {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
@@ -469,8 +579,9 @@ function ContributionRow({
   );
 }
 
-function ExpenseRow({
+export function ExpenseRow({
   item,
+  memberTag,
   canEdit,
   confirmDelete,
   deleting,
@@ -480,6 +591,7 @@ function ExpenseRow({
   onEdit,
 }: {
   item: Expense;
+  memberTag?: string;
   canEdit: boolean;
   confirmDelete: boolean;
   deleting: boolean;
@@ -501,8 +613,11 @@ function ExpenseRow({
               <Badge variant="secondary">{item.category}</Badge>
               <span className="text-xs text-ink-muted">{formatShortDate(item.spent_on)}</span>
             </div>
-            {item.spent_by && (
-              <p className="text-[11px] text-ink-muted mt-1">Spent by: {item.spent_by}</p>
+            {(memberTag || item.spent_by) && (
+              <p className="text-[11px] text-ink-muted mt-1">
+                {memberTag ? `${memberTag} • ` : ''}
+                {item.spent_by ? `Spent by: ${item.spent_by}` : ''}
+              </p>
             )}
             {item.note && <p className="text-xs text-ink-muted mt-1">{item.note}</p>}
           </div>
