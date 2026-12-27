@@ -26,7 +26,7 @@ A mobile-first React + TypeScript + Supabase web application built for **AshtarL
    - In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID** (Web application) with Authorized redirect URI:
      `https://<your-project-ref>.supabase.co/auth/v1/callback`
    - In Supabase Dashboard → **Authentication → Providers → Google**, toggle **Enable**, paste the **Client ID** and **Client Secret**, and **Save**.
-   - In Supabase Dashboard → **Authentication → URL Configuration**, add your local dev URL (`http://localhost:5174`) and your Vercel production URL under **Redirect URLs** (and set **Site URL**).
+   - In Supabase Dashboard → **Authentication → URL Configuration**, add your local dev URL (`http://localhost:6965`) and your Vercel production URL under **Redirect URLs** (and set **Site URL**).
 5. Copy `.env.example` to `.env`:
    ```env
    VITE_SUPABASE_URL=https://your-project-ref.supabase.co
