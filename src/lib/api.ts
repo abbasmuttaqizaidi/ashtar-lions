@@ -317,3 +317,20 @@ export async function fetchSharedMemberNames(): Promise<Record<string, string>> 
   }
   return map;
 }
+
+export async function updateProfileName(userId: string, name: string): Promise<Profile> {
+  const trimmed = name.trim();
+  if (trimmed.length < 2) {
+    throw new Error('Name must be at least 2 characters.');
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ name: trimmed })
+    .eq('id', userId)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as Profile;
+}

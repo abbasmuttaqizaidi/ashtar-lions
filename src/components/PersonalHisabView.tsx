@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  Search,
   Trash2,
   Users,
   Wallet,
@@ -24,6 +25,7 @@ import {
   EmptyState,
   IconBox,
   IconButton,
+  InputField,
   ProgressBar,
   SegmentedTabs,
   StatBox,
@@ -51,7 +53,11 @@ import {
   type Profile,
 } from '../types/database';
 import { ContributionModal } from './ContributionModal';
-import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
+import {
+  ExpenseDetailsModal,
+  ExpenseModal,
+  extractRecentExpenseTitles,
+} from './ExpenseModal';
 
 export type LedgerSection = 'all' | 'contro' | 'expenses';
 const LEDGER_SECTIONS: readonly LedgerSection[] = ['all', 'contro', 'expenses'];
@@ -111,6 +117,7 @@ export function PersonalHisabView({
       ? loadStoredTab(TAB_STORAGE_KEYS.memberExpenseScope, SCOPE_OPTIONS, 'mine')
       : 'mine'
   );
+  const [expenseSearch, setExpenseSearch] = useState('');
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
@@ -355,6 +362,20 @@ export function PersonalHisabView({
                   icon={<Clock className="w-3 h-3" />}
                   tone="neutral"
                 />
+              </div>
+            )}
+            {!showingAllContros && totals.totalSpent > 0 && (
+              <div className="mt-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-300">
+                  Net after {formatINR(totals.totalSpent)} spent
+                </span>
+                <strong
+                  className={`font-mono-num ${
+                    isOverspent ? 'text-rose-400' : 'text-emerald-300'
+                  }`}
+                >
+                  {formatINR(totals.balance)}
+                </strong>
               </div>
             )}
           </>
@@ -628,6 +649,7 @@ export function PersonalHisabView({
                   <ContributionRow
                     key={item.id}
                     item={item}
+                    isBehalf={!isSelfContributor(item.contributor_name, ownerProfile.name)}
                     canEdit={canEdit && isSuperAdminView}
                     confirmDelete={confirmDeleteId === `c-${item.id}`}
                     deleting={deletingId === item.id}
@@ -684,6 +706,16 @@ export function PersonalHisabView({
                   ? sharedExpenses
                   : expenses;
               const showingSharedAll = canViewSharedExpenses && expenseScope === 'all';
+              const q = expenseSearch.trim().toLowerCase();
+              const filteredDisplayedExpenses = q
+                ? displayedExpenses.filter(
+                    (item) =>
+                      item.title.toLowerCase().includes(q) ||
+                      item.spent_by.toLowerCase().includes(q) ||
+                      item.note.toLowerCase().includes(q) ||
+                      formatShortDate(item.spent_on).toLowerCase().includes(q)
+                  )
+                : displayedExpenses;
 
               if (displayedExpenses.length === 0) {
                 return (
@@ -700,33 +732,72 @@ export function PersonalHisabView({
               }
 
               return (
-                <div className="space-y-2">
-                  {displayedExpenses.map((item) => {
-                    const isOwnItem = item.user_id === ownerProfile.id;
-                    const rowMemberTag = showingSharedAll
-                      ? item.spent_by || (isOwnItem ? ownerProfile.name : 'Member')
-                      : undefined;
-                    return (
-                      <ExpenseRow
-                        key={item.id}
-                        item={item}
-                        memberTag={rowMemberTag}
-                        canEdit={canEdit && (isSuperAdminView || isOwnItem)}
-                        confirmDelete={confirmDeleteId === `e-${item.id}`}
-                        deleting={deletingId === item.id}
-                        onInspect={() =>
-                          setInspectingExpense({ item, memberTag: rowMemberTag })
-                        }
-                        onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
-                        onCancelDelete={() => setConfirmDeleteId(null)}
-                        onConfirmDelete={() => handleDeleteExpense(item.id)}
-                        onEdit={() => {
-                          setEditingExpense(item);
-                          setExpenseModalOpen(true);
-                        }}
-                      />
-                    );
-                  })}
+                <div className="space-y-2.5">
+                  <InputField
+                    type="search"
+                    placeholder={
+                      showingSharedAll
+                        ? 'Search item, spent by, note, or date...'
+                        : 'Search item, note, or date...'
+                    }
+                    value={expenseSearch}
+                    onChange={(e) => setExpenseSearch(e.target.value)}
+                    leftAdornment={<Search className="w-4 h-4" />}
+                    className="bg-surface rounded-2xl"
+                  />
+
+                  {q && filteredDisplayedExpenses.length > 0 && (
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted px-0.5">
+                      <span className="font-mono-num">
+                        {filteredDisplayedExpenses.length} matching
+                      </span>
+                      <span className="font-mono-num">
+                        Total:{' '}
+                        <strong className="text-negative-ink">
+                          {formatINR(
+                            filteredDisplayedExpenses.reduce((sum, item) => sum + item.amount, 0)
+                          )}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
+
+                  {filteredDisplayedExpenses.length === 0 ? (
+                    <EmptyState
+                      icon={<Search className="w-6 h-6 text-ink-muted" />}
+                      title="No matching expenses"
+                      description="Try another item name or clear the search."
+                    />
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredDisplayedExpenses.map((item) => {
+                        const isOwnItem = item.user_id === ownerProfile.id;
+                        const rowMemberTag = showingSharedAll
+                          ? item.spent_by || (isOwnItem ? ownerProfile.name : 'Member')
+                          : undefined;
+                        return (
+                          <ExpenseRow
+                            key={item.id}
+                            item={item}
+                            memberTag={rowMemberTag}
+                            canEdit={canEdit && (isSuperAdminView || isOwnItem)}
+                            confirmDelete={confirmDeleteId === `e-${item.id}`}
+                            deleting={deletingId === item.id}
+                            onInspect={() =>
+                              setInspectingExpense({ item, memberTag: rowMemberTag })
+                            }
+                            onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
+                            onCancelDelete={() => setConfirmDeleteId(null)}
+                            onConfirmDelete={() => handleDeleteExpense(item.id)}
+                            onEdit={() => {
+                              setEditingExpense(item);
+                              setExpenseModalOpen(true);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -774,6 +845,7 @@ export function PersonalHisabView({
                     <ContributionRow
                       key={`c-${entry.data.id}`}
                       item={entry.data}
+                      isBehalf={!isSelfContributor(entry.data.contributor_name, ownerProfile.name)}
                       canEdit={canEdit && isSuperAdminView}
                       confirmDelete={confirmDeleteId === `c-${entry.data.id}`}
                       deleting={deletingId === entry.data.id}
@@ -828,6 +900,7 @@ export function PersonalHisabView({
         eventId={event.id}
         targetUserId={ownerProfile.id}
         defaultSpentBy={ownerProfile.name}
+        recentTitles={extractRecentExpenseTitles(expenses)}
         editing={editingExpense}
         onSaved={onRefresh}
       />
@@ -1136,6 +1209,11 @@ export function PaymentRequestRow({
             <Clock className="w-4 h-4" />
           </IconBox>
           <div className="min-w-0">
+            {isBehalf && (
+              <p className="text-[10px] font-medium text-ink-subtle leading-none mb-0.5">
+                taken from:
+              </p>
+            )}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[13px] font-bold text-ink truncate">
                 {item.contributor_name || 'Payment'}
@@ -1144,23 +1222,11 @@ export function PaymentRequestRow({
                 {isRejected ? 'Rejected' : 'Pending'}
               </Badge>
               <Badge variant="secondary">{item.payment_mode}</Badge>
-              {isBehalf && (
-                <Badge variant="primary" icon={<Users className="w-3 h-3" />}>
-                  From
-                </Badge>
-              )}
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-0.5 min-w-0">
               <span className="shrink-0 font-medium">{formatShortDate(item.paid_on)}</span>
-              {(isBehalf || memberTag) && (
-                <span className="truncate">
-                  •{' '}
-                  {isBehalf
-                    ? `From ${item.contributor_name || 'Other'}${
-                        memberTag ? ` • By ${memberTag}` : ''
-                      }`
-                    : memberTag}
-                </span>
+              {memberTag && (
+                <span className="truncate">• {isBehalf ? `By ${memberTag}` : memberTag}</span>
               )}
             </div>
             {item.note && <p className="text-[11px] text-ink-muted mt-0.5 truncate">{item.note}</p>}
@@ -1267,12 +1333,16 @@ export function ContributionRow({
             <ArrowDownLeft className="w-4 h-4" />
           </IconBox>
           <div className="min-w-0">
+            {isBehalf && (
+              <p className="text-[10px] font-medium text-ink-subtle leading-none mb-0.5">
+                taken from:
+              </p>
+            )}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[13px] font-bold text-ink truncate">
                 {item.contributor_name || 'Contribution'}
               </span>
               <Badge variant="secondary">{item.payment_mode}</Badge>
-              {isBehalf && <Badge variant="secondary">From</Badge>}
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-0.5 min-w-0">
               <span className="shrink-0 font-medium">

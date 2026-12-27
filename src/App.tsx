@@ -7,6 +7,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  User,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -14,10 +15,11 @@ import { AdminEventsTab } from './components/AdminEventsTab';
 import { AdminMembersTab } from './components/AdminMembersTab';
 import { AdminOverviewTab } from './components/AdminOverviewTab';
 import { AuthScreen } from './components/AuthScreen';
-import { ExpenseModal } from './components/ExpenseModal';
+import { ExpenseModal, extractRecentExpenseTitles } from './components/ExpenseModal';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { OfflineExpenseQueueBanner } from './components/OfflineExpenseQueueBanner';
 import { PersonalHisabView } from './components/PersonalHisabView';
+import { ProfileView } from './components/ProfileView';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
@@ -48,10 +50,10 @@ import { isSupabaseConfigured } from './lib/supabase';
 import { TAB_STORAGE_KEYS, loadStoredTab, saveStoredTab } from './lib/tabStorage';
 
 type AdminTab = 'overview' | 'my-entries' | 'events' | 'members';
-type MemberTab = 'expenses' | 'contributions';
+type MemberTab = 'expenses' | 'contributions' | 'profile';
 
 const ADMIN_TABS: readonly AdminTab[] = ['overview', 'my-entries', 'events', 'members'];
-const MEMBER_TABS: readonly MemberTab[] = ['expenses', 'contributions'];
+const MEMBER_TABS: readonly MemberTab[] = ['expenses', 'contributions', 'profile'];
 
 function MainApp() {
   const queryClient = useQueryClient();
@@ -294,6 +296,13 @@ function MainApp() {
         active: memberTab === 'contributions',
         onClick: () => handleSelectMemberTab('contributions'),
       },
+      {
+        id: 'profile',
+        label: 'Profile',
+        icon: <User className="w-5 h-5" />,
+        active: memberTab === 'profile',
+        onClick: () => handleSelectMemberTab('profile'),
+      },
     ];
   }, [isSuperAdmin, adminTab, memberTab, handleSelectAdminTab, handleSelectMemberTab]);
 
@@ -497,6 +506,13 @@ function MainApp() {
                   />
                 ))}
             </>
+          ) : memberTab === 'profile' ? (
+            <ProfileView
+              profile={profile}
+              email={session.user.email}
+              onUpdated={refreshAll}
+              onSignOut={signOut}
+            />
           ) : eventsLoading || ledgerLoading ? (
             <PageLedgerSkeleton
               showSubTabs={
@@ -530,7 +546,7 @@ function MainApp() {
           )}
         </main>
 
-        {(isSuperAdmin || Boolean(selectedEvent)) && <BottomNav items={navItems} />}
+        <BottomNav items={navItems} />
 
         {selectedEvent && selectedEvent.status === 'active' && (
           <>
@@ -553,6 +569,7 @@ function MainApp() {
               targetUserId={profile.id}
               defaultSpentBy={profile.name}
               memberOptions={isSuperAdmin ? profiles : undefined}
+              recentTitles={extractRecentExpenseTitles(isSuperAdmin ? eventExpenses : myExpenses)}
               editing={null}
               onSaved={isSuperAdmin ? refreshAll : invalidateEventLedger}
             />

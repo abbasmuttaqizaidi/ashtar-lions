@@ -48,7 +48,11 @@ import {
   type Profile,
 } from '../types/database';
 import { ContributionModal } from './ContributionModal';
-import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
+import {
+  ExpenseDetailsModal,
+  ExpenseModal,
+  extractRecentExpenseTitles,
+} from './ExpenseModal';
 import {
   CollectionBreakdownModal,
   ExpenseRow,
@@ -914,6 +918,7 @@ export function AdminOverviewTab({
             targetUserId={defaultMember.id}
             defaultSpentBy={defaultMember.name}
             memberOptions={profiles}
+            recentTitles={extractRecentExpenseTitles(expenses)}
             editing={editingExpense}
             onSaved={onRefresh}
           />

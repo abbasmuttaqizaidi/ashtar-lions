@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { saveExpense } from '../lib/api';
 import { formatINR, formatShortDate, todayISO } from '../lib/format';
+import { queryClient } from '../lib/queryClient';
 import {
   clearExpenseFormDraft,
   enqueueOfflineExpense,
@@ -29,8 +30,24 @@ interface ExpenseModalProps {
   targetUserId: string;
   defaultSpentBy: string;
   memberOptions?: Profile[];
+  recentTitles?: string[];
   editing: Expense | null;
   onSaved: () => Promise<void>;
+}
+
+export function extractRecentExpenseTitles(expenses: Expense[], limit = 4): string[] {
+  const seen = new Set<string>();
+  const titles: string[] = [];
+  for (const item of expenses) {
+    const clean = item.title.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(clean);
+    if (titles.length >= limit) break;
+  }
+  return titles;
 }
 
 export function ExpenseModal({
@@ -40,6 +57,7 @@ export function ExpenseModal({
   targetUserId,
   defaultSpentBy,
   memberOptions,
+  recentTitles = [],
   editing,
   onSaved,
 }: ExpenseModalProps) {
@@ -191,7 +209,14 @@ export function ExpenseModal({
         onClose();
         return;
       }
-      setError(err instanceof Error ? err.message : 'Failed to save expense.');
+      const msg = err instanceof Error ? err.message : 'Failed to save expense.';
+      if (msg.toLowerCase().includes('row-level security')) {
+        void queryClient.invalidateQueries({ queryKey: ['events'] });
+        void queryClient.invalidateQueries({ queryKey: ['expenses'] });
+        setError('This event is closed or was updated by the Admin. Please try again.');
+        return;
+      }
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -234,14 +259,37 @@ export function ExpenseModal({
           </SelectField>
         )}
 
-        <InputField
-          label="What did you spend on?"
-          type="text"
-          required
-          placeholder="e.g. Snacks, Chairs, Sound System"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
+        <div className="space-y-1.5">
+          <InputField
+            label="What did you spend on?"
+            type="text"
+            required
+            placeholder="e.g. Snacks, Chairs, Sound System"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {!editing && recentTitles.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-ink-subtle mr-0.5">
+                Recent:
+              </span>
+              {recentTitles.map((recent) => {
+                const isSelected = title.trim().toLowerCase() === recent.toLowerCase();
+                return (
+                  <Button
+                    key={recent}
+                    variant={isSelected ? 'primary' : 'outline'}
+                    size="sm"
+                    onClick={() => setTitle(recent)}
+                    className="min-h-[26px] px-2 py-0.5 text-[11px] font-semibold rounded-lg max-w-[160px] truncate"
+                  >
+                    {recent}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <InputField
           label="Amount (₹)"

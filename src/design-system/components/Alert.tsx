@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type AlertVariant = 'error' | 'neutral' | 'info';
+export type AlertVariant = 'error' | 'neutral' | 'info' | 'positive';
 
 interface AlertProps {
   variant?: AlertVariant;
@@ -13,6 +13,7 @@ const VARIANT_CLASSES: Record<AlertVariant, string> = {
   error: 'bg-negative-soft border-negative-border text-negative-ink',
   neutral: 'bg-secondary border-border text-ink-muted',
   info: 'bg-canvas border-border text-ink-muted',
+  positive: 'bg-positive-soft border-positive-border text-positive-ink',
 };
 
 export function Alert({ variant = 'neutral', icon, children, className = '' }: AlertProps) {

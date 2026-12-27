@@ -190,6 +190,20 @@ $$;
 
 grant execute on function ashtar_lions.member_can_view_event(uuid) to authenticated;
 
+create or replace function ashtar_lions.has_any_active_event()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select exists (
+    select 1 from ashtar_lions.annual_events where status = 'active'
+  );
+$$;
+
+grant execute on function ashtar_lions.has_any_active_event() to authenticated;
+
 create or replace function ashtar_lions.get_member_display_names()
 returns table (id uuid, name text)
 language plpgsql
@@ -486,6 +500,9 @@ begin
   if new.role is distinct from old.role and auth.uid() is not null then
     raise exception 'User roles cannot be changed.';
   end if;
+  if new.username is distinct from old.username and auth.uid() is not null then
+    raise exception 'Username cannot be changed.';
+  end if;
   if new.can_view_shared_expenses is distinct from old.can_view_shared_expenses
      and auth.uid() is not null
      and not ashtar_lions.is_super_admin() then
@@ -534,6 +551,7 @@ create policy "events_select_authenticated"
     and (
       ashtar_lions.is_super_admin()
       or status = 'active'
+      or ashtar_lions.has_any_active_event()
       or ashtar_lions.member_can_view_event(id)
     )
   );
