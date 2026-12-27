@@ -15,11 +15,14 @@ create table if not exists ashtar_lions.profiles (
   username text not null unique check (username = lower(trim(username)) and char_length(username) >= 3),
   role text not null default 'member' check (role in ('super_admin', 'member')),
   can_view_shared_expenses boolean not null default false,
+  can_view_shared_contributions boolean not null default false,
   created_at timestamptz not null default now()
 );
 
 alter table ashtar_lions.profiles
   add column if not exists can_view_shared_expenses boolean not null default false;
+alter table ashtar_lions.profiles
+  add column if not exists can_view_shared_contributions boolean not null default false;
 
 -- 2. Annual Events table (Super Admin controls dates & which single event is active)
 create table if not exists ashtar_lions.annual_events (
@@ -144,6 +147,43 @@ $$;
 
 grant execute on function ashtar_lions.can_view_shared_expenses() to authenticated;
 
+create or replace function ashtar_lions.can_view_shared_contributions()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select exists (
+    select 1
+    from ashtar_lions.profiles
+    where id = auth.uid()
+      and can_view_shared_contributions = true
+  );
+$$;
+
+grant execute on function ashtar_lions.can_view_shared_contributions() to authenticated;
+
+create or replace function ashtar_lions.get_member_display_names()
+returns table (id uuid, name text)
+language plpgsql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if not (ashtar_lions.is_super_admin() or ashtar_lions.can_view_shared_contributions()) then
+    raise exception 'Access denied.';
+  end if;
+
+  return query
+  select p.id, p.name
+  from ashtar_lions.profiles p;
+end;
+$$;
+
+grant execute on function ashtar_lions.get_member_display_names() to authenticated;
+
 create or replace function ashtar_lions.ensure_oauth_profile()
 returns ashtar_lions.profiles
 language plpgsql
@@ -261,6 +301,26 @@ end;
 $$;
 
 grant execute on function ashtar_lions.set_member_expense_sharing(uuid, boolean) to authenticated;
+
+create or replace function ashtar_lions.set_member_contribution_sharing(target_user_id uuid, allow_share boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can update contribution sharing access.';
+  end if;
+
+  update ashtar_lions.profiles
+  set can_view_shared_contributions = coalesce(allow_share, false)
+  where id = target_user_id
+    and role <> 'super_admin';
+end;
+$$;
+
+grant execute on function ashtar_lions.set_member_contribution_sharing(uuid, boolean) to authenticated;
 
 -- Review a payment request: ONLY upon 'approved' does it record into ashtar_lions.contributions
 -- for that specific user and specific event.
@@ -405,6 +465,11 @@ begin
      and not ashtar_lions.is_super_admin() then
     raise exception 'Only Super Admin can update expense sharing access.';
   end if;
+  if new.can_view_shared_contributions is distinct from old.can_view_shared_contributions
+     and auth.uid() is not null
+     and not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can update contribution sharing access.';
+  end if;
   return new;
 end;
 $$;
@@ -459,7 +524,7 @@ create policy "events_delete_admin"
   on ashtar_lions.annual_events for delete
   using (ashtar_lions.is_super_admin());
 
--- Contributions: Members can ONLY read their own recorded/approved payments for the active event.
+-- Contributions: Members see their own recorded payments (or all active event contributions if shared by Super Admin).
 -- ONLY Super Admin (or review_payment_request RPC) can insert/update/delete.
 drop policy if exists "contributions_select_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_select_own_or_admin"
@@ -467,10 +532,13 @@ create policy "contributions_select_own_or_admin"
   using (
     ashtar_lions.is_super_admin()
     or (
-      user_id = auth.uid()
-      and exists (
+      exists (
         select 1 from ashtar_lions.annual_events e
         where e.id = event_id and e.status = 'active'
+      )
+      and (
+        user_id = auth.uid()
+        or ashtar_lions.can_view_shared_contributions()
       )
     )
   );

@@ -23,6 +23,7 @@ export interface Profile {
   username: string;
   role: UserRole;
   can_view_shared_expenses: boolean;
+  can_view_shared_contributions: boolean;
   created_at: string;
 }
 

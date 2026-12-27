@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
   LayoutDashboard,
@@ -20,12 +21,17 @@ import { PersonalHisabView } from './components/PersonalHisabView';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
+  AdminPageSkeleton,
   Alert,
+  AppBootSkeleton,
   Badge,
   BottomNav,
   Button,
   EmptyState,
+  EventsPageSkeleton,
   IconButton,
+  MembersPageSkeleton,
+  PageLedgerSkeleton,
   SelectField,
   type BottomNavItem,
 } from './design-system';
@@ -35,27 +41,28 @@ import {
   fetchEvents,
   fetchExpenses,
   fetchPaymentRequests,
+  fetchSharedMemberNames,
 } from './lib/api';
 import { formatDateRange } from './lib/format';
 import { isSupabaseConfigured } from './lib/supabase';
-import type { AnnualEvent, Contribution, Expense, PaymentRequest, Profile } from './types/database';
+import { TAB_STORAGE_KEYS, loadStoredTab, saveStoredTab } from './lib/tabStorage';
 
 type AdminTab = 'overview' | 'my-entries' | 'events' | 'members';
 type MemberTab = 'expenses' | 'contributions';
 
-function MainApp() {
-  const { session, profile, loading, signOut, refreshProfile } = useAuth();
-  const [events, setEvents] = useState<AnnualEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>('');
-  const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [contributions, setContributions] = useState<Contribution[]>([]);
-  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [dataLoading, setDataLoading] = useState(false);
-  const [dataError, setDataError] = useState<string | null>(null);
+const ADMIN_TABS: readonly AdminTab[] = ['overview', 'my-entries', 'events', 'members'];
+const MEMBER_TABS: readonly MemberTab[] = ['expenses', 'contributions'];
 
-  const [adminTab, setAdminTab] = useState<AdminTab>('overview');
-  const [memberTab, setMemberTab] = useState<MemberTab>('expenses');
+function MainApp() {
+  const queryClient = useQueryClient();
+  const { session, profile, loading, signOut, refreshProfile } = useAuth();
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [adminTab, setAdminTab] = useState<AdminTab>(() =>
+    loadStoredTab(TAB_STORAGE_KEYS.adminTab, ADMIN_TABS, 'overview')
+  );
+  const [memberTab, setMemberTab] = useState<MemberTab>(() =>
+    loadStoredTab(TAB_STORAGE_KEYS.memberTab, MEMBER_TABS, 'expenses')
+  );
   const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
 
   const isSuperAdmin = profile?.role === 'super_admin';
@@ -67,108 +74,167 @@ function MainApp() {
     };
   }, [isSuperAdmin]);
 
-  const loadEventsAndProfiles = useCallback(async () => {
-    if (!profile) return;
-    setDataError(null);
-    try {
-      const [eventList, profileList] = await Promise.all([
-        fetchEvents(),
-        profile.role === 'super_admin' ? fetchAllProfiles() : Promise.resolve([profile]),
-      ]);
-      const visibleEvents =
-        profile.role === 'super_admin'
-          ? eventList
-          : eventList.filter((e) => e.status === 'active');
-      setEvents(visibleEvents);
-      setProfiles(profileList);
-      setSelectedEventId((prev) => {
-        if (profile.role !== 'super_admin') {
-          const activeOnly = visibleEvents.find((e) => e.status === 'active');
-          return activeOnly ? activeOnly.id : '';
-        }
-        if (prev && visibleEvents.some((e) => e.id === prev)) return prev;
-        const activeFirst = visibleEvents.find((e) => e.status === 'active') ?? visibleEvents[0];
-        return activeFirst ? activeFirst.id : '';
-      });
-    } catch (err) {
-      setDataError(err instanceof Error ? err.message : 'Failed to load events.');
+  useEffect(() => {
+    if (!profile) {
+      setSelectedEventId('');
     }
   }, [profile]);
 
-  const loadEventLedger = useCallback(async () => {
-    if (!profile || !selectedEventId) {
-      setContributions([]);
-      setPaymentRequests([]);
-      setExpenses([]);
-      return;
-    }
-    setDataLoading(true);
-    setDataError(null);
-    try {
-      const targetFilter = profile.role === 'super_admin' ? undefined : profile.id;
-      const expenseFilter =
-        profile.role === 'super_admin' || profile.can_view_shared_expenses
-          ? undefined
-          : profile.id;
-      const [controRows, requestRows, expenseRows] = await Promise.all([
-        fetchContributions(selectedEventId, targetFilter),
-        fetchPaymentRequests(selectedEventId, targetFilter),
-        fetchExpenses(selectedEventId, expenseFilter),
-      ]);
-      setContributions(controRows);
-      setPaymentRequests(requestRows);
-      setExpenses(expenseRows);
-    } catch (err) {
-      setDataError(err instanceof Error ? err.message : 'Failed to load event entries.');
-    } finally {
-      setDataLoading(false);
-    }
-  }, [profile, selectedEventId]);
+  const handleSelectAdminTab = useCallback((next: AdminTab) => {
+    setAdminTab(next);
+    saveStoredTab(TAB_STORAGE_KEYS.adminTab, next);
+  }, []);
 
-  useEffect(() => {
-    if (profile) {
-      void loadEventsAndProfiles();
-    } else {
-      setEvents([]);
-      setSelectedEventId('');
-      setProfiles([]);
-      setContributions([]);
-      setPaymentRequests([]);
-      setExpenses([]);
-      setAdminTab('overview');
-      setMemberTab('expenses');
-    }
-  }, [profile, loadEventsAndProfiles]);
+  const handleSelectMemberTab = useCallback((next: MemberTab) => {
+    setMemberTab(next);
+    saveStoredTab(TAB_STORAGE_KEYS.memberTab, next);
+  }, []);
 
-  useEffect(() => {
-    if (profile) {
-      void loadEventLedger();
+  const eventsQuery = useQuery({
+    queryKey: ['events', profile?.id ?? '', isSuperAdmin],
+    queryFn: async () => {
+      const eventList = await fetchEvents();
+      return isSuperAdmin ? eventList : eventList.filter((e) => e.status === 'active');
+    },
+    enabled: Boolean(profile),
+  });
+
+  const profilesQuery = useQuery({
+    queryKey: ['profiles', profile?.id ?? ''],
+    queryFn: fetchAllProfiles,
+    enabled: Boolean(profile && isSuperAdmin),
+  });
+
+  const events = eventsQuery.data ?? [];
+  const profiles = useMemo(
+    () => (isSuperAdmin ? profilesQuery.data ?? [] : profile ? [profile] : []),
+    [isSuperAdmin, profilesQuery.data, profile]
+  );
+
+  const resolvedSelectedEventId = useMemo(() => {
+    if (!profile || events.length === 0) return '';
+    if (!isSuperAdmin) {
+      return events.find((e) => e.status === 'active')?.id ?? '';
     }
-  }, [profile, selectedEventId, loadEventLedger]);
+    if (selectedEventId && events.some((e) => e.id === selectedEventId)) {
+      return selectedEventId;
+    }
+    return (events.find((e) => e.status === 'active') ?? events[0])?.id ?? '';
+  }, [profile, events, isSuperAdmin, selectedEventId]);
+
+  const requestFilter = isSuperAdmin ? undefined : profile?.id;
+  const controFilter =
+    isSuperAdmin || profile?.can_view_shared_contributions ? undefined : profile?.id;
+  const expenseFilter =
+    isSuperAdmin || profile?.can_view_shared_expenses ? undefined : profile?.id;
+
+  const contributionsQuery = useQuery({
+    queryKey: ['contributions', resolvedSelectedEventId, controFilter ?? 'all'],
+    queryFn: () => fetchContributions(resolvedSelectedEventId, controFilter),
+    enabled: Boolean(profile && resolvedSelectedEventId),
+  });
+
+  const paymentRequestsQuery = useQuery({
+    queryKey: ['paymentRequests', resolvedSelectedEventId, requestFilter ?? 'all'],
+    queryFn: () => fetchPaymentRequests(resolvedSelectedEventId, requestFilter),
+    enabled: Boolean(profile && resolvedSelectedEventId),
+  });
+
+  const expensesQuery = useQuery({
+    queryKey: ['expenses', resolvedSelectedEventId, expenseFilter ?? 'all'],
+    queryFn: () => fetchExpenses(resolvedSelectedEventId, expenseFilter),
+    enabled: Boolean(profile && resolvedSelectedEventId),
+  });
+
+  const sharedNamesQuery = useQuery({
+    queryKey: ['sharedMemberNames', profile?.id ?? ''],
+    queryFn: fetchSharedMemberNames,
+    enabled: Boolean(profile && !isSuperAdmin && profile.can_view_shared_contributions),
+  });
+
+  const invalidateEventsAndProfiles = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['events'] }),
+      queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+    ]);
+  }, [queryClient]);
+
+  const invalidateEventLedger = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['contributions'] }),
+      queryClient.invalidateQueries({ queryKey: ['paymentRequests'] }),
+      queryClient.invalidateQueries({ queryKey: ['expenses'] }),
+      queryClient.invalidateQueries({ queryKey: ['sharedMemberNames'] }),
+    ]);
+  }, [queryClient]);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshProfile(), loadEventsAndProfiles(), loadEventLedger()]);
-  }, [refreshProfile, loadEventsAndProfiles, loadEventLedger]);
+    await refreshProfile();
+    await Promise.all([invalidateEventsAndProfiles(), invalidateEventLedger()]);
+  }, [refreshProfile, invalidateEventsAndProfiles, invalidateEventLedger]);
 
   const selectedEvent = useMemo(
-    () => events.find((e) => e.id === selectedEventId) ?? null,
-    [events, selectedEventId]
+    () => events.find((e) => e.id === resolvedSelectedEventId) ?? null,
+    [events, resolvedSelectedEventId]
   );
 
   const eventContributions = useMemo(
-    () => (selectedEventId ? contributions.filter((c) => c.event_id === selectedEventId) : []),
-    [contributions, selectedEventId]
+    () =>
+      resolvedSelectedEventId
+        ? (contributionsQuery.data ?? []).filter((c) => c.event_id === resolvedSelectedEventId)
+        : [],
+    [contributionsQuery.data, resolvedSelectedEventId]
   );
 
   const eventPaymentRequests = useMemo(
-    () => (selectedEventId ? paymentRequests.filter((r) => r.event_id === selectedEventId) : []),
-    [paymentRequests, selectedEventId]
+    () =>
+      resolvedSelectedEventId
+        ? (paymentRequestsQuery.data ?? []).filter((r) => r.event_id === resolvedSelectedEventId)
+        : [],
+    [paymentRequestsQuery.data, resolvedSelectedEventId]
   );
 
   const eventExpenses = useMemo(
-    () => (selectedEventId ? expenses.filter((e) => e.event_id === selectedEventId) : []),
-    [expenses, selectedEventId]
+    () =>
+      resolvedSelectedEventId
+        ? (expensesQuery.data ?? []).filter((e) => e.event_id === resolvedSelectedEventId)
+        : [],
+    [expensesQuery.data, resolvedSelectedEventId]
   );
+
+  const sharedMemberNames = sharedNamesQuery.data ?? {};
+
+  const dataLoading =
+    eventsQuery.isFetching ||
+    profilesQuery.isFetching ||
+    contributionsQuery.isFetching ||
+    paymentRequestsQuery.isFetching ||
+    expensesQuery.isFetching;
+
+  const firstError =
+    eventsQuery.error ||
+    profilesQuery.error ||
+    contributionsQuery.error ||
+    paymentRequestsQuery.error ||
+    expensesQuery.error ||
+    sharedNamesQuery.error;
+  const dataError = firstError instanceof Error ? firstError.message : null;
+
+  const eventsLoading =
+    eventsQuery.isPending || (eventsQuery.isFetching && !eventsQuery.data);
+  const profilesLoading =
+    isSuperAdmin && (profilesQuery.isPending || (profilesQuery.isFetching && !profilesQuery.data));
+  const ledgerLoading =
+    Boolean(resolvedSelectedEventId) &&
+    (contributionsQuery.isPending ||
+      (contributionsQuery.isFetching && !contributionsQuery.data) ||
+      paymentRequestsQuery.isPending ||
+      (paymentRequestsQuery.isFetching && !paymentRequestsQuery.data) ||
+      expensesQuery.isPending ||
+      (expensesQuery.isFetching && !expensesQuery.data) ||
+      (!isSuperAdmin &&
+        Boolean(profile?.can_view_shared_contributions) &&
+        (sharedNamesQuery.isPending || (sharedNamesQuery.isFetching && !sharedNamesQuery.data))));
 
   const myContributions = useMemo(
     () => (profile ? eventContributions.filter((c) => c.user_id === profile.id) : []),
@@ -193,28 +259,28 @@ function MainApp() {
           label: 'Overview',
           icon: <LayoutDashboard className="w-5 h-5" />,
           active: adminTab === 'overview',
-          onClick: () => setAdminTab('overview'),
+          onClick: () => handleSelectAdminTab('overview'),
         },
         {
           id: 'my-entries',
           label: 'My Entries',
           icon: <Wallet className="w-5 h-5" />,
           active: adminTab === 'my-entries',
-          onClick: () => setAdminTab('my-entries'),
+          onClick: () => handleSelectAdminTab('my-entries'),
         },
         {
           id: 'events',
           label: 'Events',
           icon: <Calendar className="w-5 h-5" />,
           active: adminTab === 'events',
-          onClick: () => setAdminTab('events'),
+          onClick: () => handleSelectAdminTab('events'),
         },
         {
           id: 'members',
           label: 'Members',
           icon: <Users className="w-5 h-5" />,
           active: adminTab === 'members',
-          onClick: () => setAdminTab('members'),
+          onClick: () => handleSelectAdminTab('members'),
         },
       ];
     }
@@ -225,35 +291,24 @@ function MainApp() {
         label: 'Expenses',
         icon: <Receipt className="w-5 h-5" />,
         active: memberTab === 'expenses',
-        onClick: () => setMemberTab('expenses'),
+        onClick: () => handleSelectMemberTab('expenses'),
       },
       {
         id: 'contributions',
         label: 'Contributions',
         icon: <Wallet className="w-5 h-5" />,
         active: memberTab === 'contributions',
-        onClick: () => setMemberTab('contributions'),
+        onClick: () => handleSelectMemberTab('contributions'),
       },
     ];
-  }, [isSuperAdmin, adminTab, memberTab]);
+  }, [isSuperAdmin, adminTab, memberTab, handleSelectAdminTab, handleSelectMemberTab]);
 
   if (!isSupabaseConfigured) {
     return <SupabaseSetupScreen />;
   }
 
   if (loading) {
-    return (
-      <div className="min-h-dvh bg-canvas-outer flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3">
-          <img
-            src="/brand-emblem.png"
-            alt="AshtarLions"
-            className="w-14 h-14 rounded-2xl object-cover shadow-md ring-1 ring-border animate-pulse"
-          />
-          <p className="text-sm font-semibold text-ink-muted">Loading AshtarLions...</p>
-        </div>
-      </div>
-    );
+    return <AppBootSkeleton />;
   }
 
   if (!session) {
@@ -291,16 +346,16 @@ function MainApp() {
     <div className="min-h-dvh bg-canvas-outer flex justify-center overflow-x-clip">
       <div className="w-full max-w-md bg-canvas min-h-dvh shadow-sm flex flex-col relative">
         {/* Sticky Mobile App Header */}
-        <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-border px-4 pt-3 pb-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-30 bg-surface border-b border-border px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0 overflow-hidden">
               <img
                 src="/brand-emblem.png"
                 alt="AshtarLions"
                 className="w-9 h-9 rounded-xl object-cover shrink-0 shadow-xs ring-1 ring-border"
               />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <h1 className="text-sm font-extrabold text-ink truncate">AshtarLions</h1>
                   <Badge variant={isSuperAdmin ? 'primary' : 'secondary'}>
                     {isSuperAdmin ? 'Super Admin' : 'Member'}
@@ -324,6 +379,7 @@ function MainApp() {
                 size="md"
                 onClick={() => void signOut()}
                 aria-label="Sign out"
+                className="border border-negative-border/60"
               >
                 <LogOut className="w-4 h-4" />
               </IconButton>
@@ -333,7 +389,7 @@ function MainApp() {
           {isSuperAdmin && events.length > 0 && (
             <SelectField
               aria-label="Select Annual Event"
-              value={selectedEventId}
+              value={resolvedSelectedEventId}
               onChange={(e) => setSelectedEventId(e.target.value)}
               leftAdornment={<Calendar className="w-4 h-4" />}
             >
@@ -362,7 +418,7 @@ function MainApp() {
           <InstallAppBanner />
           <OfflineExpenseQueueBanner
             ownerProfileId={profile.id}
-            onSynced={isSuperAdmin ? refreshAll : loadEventLedger}
+            onSynced={isSuperAdmin ? refreshAll : invalidateEventLedger}
           />
 
           {dataError && (
@@ -374,7 +430,9 @@ function MainApp() {
           {isSuperAdmin ? (
             <>
               {adminTab === 'overview' &&
-                (selectedEvent ? (
+                (eventsLoading || profilesLoading || ledgerLoading ? (
+                  <AdminPageSkeleton />
+                ) : selectedEvent ? (
                   <AdminOverviewTab
                     key={selectedEvent.id}
                     event={selectedEvent}
@@ -387,12 +445,14 @@ function MainApp() {
                 ) : (
                   <NoEventsCard
                     isSuperAdmin={true}
-                    onCreateEventClick={() => setAdminTab('events')}
+                    onCreateEventClick={() => handleSelectAdminTab('events')}
                   />
                 ))}
 
               {adminTab === 'my-entries' &&
-                (selectedEvent ? (
+                (eventsLoading || ledgerLoading ? (
+                  <PageLedgerSkeleton />
+                ) : selectedEvent ? (
                   <PersonalHisabView
                     key={selectedEvent.id}
                     event={selectedEvent}
@@ -402,36 +462,50 @@ function MainApp() {
                     expenses={myExpenses}
                     canEdit={selectedEvent.status === 'active'}
                     isSuperAdminView={true}
-                    onRefresh={loadEventLedger}
+                    onRefresh={invalidateEventLedger}
                   />
                 ) : (
                   <NoEventsCard
                     isSuperAdmin={true}
-                    onCreateEventClick={() => setAdminTab('events')}
+                    onCreateEventClick={() => handleSelectAdminTab('events')}
                   />
                 ))}
 
-              {adminTab === 'events' && (
-                <AdminEventsTab
-                  events={events}
-                  selectedEventId={selectedEventId}
-                  currentUserId={profile.id}
-                  onSelectEvent={(id) => {
-                    setSelectedEventId(id);
-                    setAdminTab('overview');
-                  }}
-                  onRefreshEvents={loadEventsAndProfiles}
-                />
-              )}
+              {adminTab === 'events' &&
+                (eventsLoading ? (
+                  <EventsPageSkeleton />
+                ) : (
+                  <AdminEventsTab
+                    events={events}
+                    selectedEventId={resolvedSelectedEventId}
+                    currentUserId={profile.id}
+                    onSelectEvent={(id) => {
+                      setSelectedEventId(id);
+                      handleSelectAdminTab('overview');
+                    }}
+                    onRefreshEvents={invalidateEventsAndProfiles}
+                  />
+                ))}
 
-              {adminTab === 'members' && (
-                <AdminMembersTab
-                  profiles={profiles}
-                  currentUserId={profile.id}
-                  onRefresh={loadEventsAndProfiles}
-                />
-              )}
+              {adminTab === 'members' &&
+                (profilesLoading ? (
+                  <MembersPageSkeleton />
+                ) : (
+                  <AdminMembersTab
+                    profiles={profiles}
+                    currentUserId={profile.id}
+                    onRefresh={invalidateEventsAndProfiles}
+                  />
+                ))}
             </>
+          ) : eventsLoading || ledgerLoading ? (
+            <PageLedgerSkeleton
+              showSubTabs={
+                memberTab === 'contributions'
+                  ? Boolean(profile.can_view_shared_contributions)
+                  : Boolean(profile.can_view_shared_expenses)
+              }
+            />
           ) : !selectedEvent ? (
             <NoEventsCard isSuperAdmin={false} />
           ) : (
@@ -442,12 +516,17 @@ function MainApp() {
               contributions={myContributions}
               paymentRequests={myPaymentRequests}
               expenses={myExpenses}
+              sharedContributions={
+                profile.can_view_shared_contributions ? eventContributions : undefined
+              }
+              canViewSharedContributions={Boolean(profile.can_view_shared_contributions)}
+              sharedMemberNames={sharedMemberNames}
               sharedExpenses={profile.can_view_shared_expenses ? eventExpenses : undefined}
               canViewSharedExpenses={Boolean(profile.can_view_shared_expenses)}
               canEdit={selectedEvent.status === 'active'}
               initialSection={memberTab === 'contributions' ? 'contro' : 'expenses'}
               hideSectionTabs={true}
-              onRefresh={loadEventLedger}
+              onRefresh={invalidateEventLedger}
             />
           )}
         </main>
@@ -476,7 +555,7 @@ function MainApp() {
               defaultSpentBy={profile.name}
               memberOptions={isSuperAdmin ? profiles : undefined}
               editing={null}
-              onSaved={isSuperAdmin ? refreshAll : loadEventLedger}
+              onSaved={isSuperAdmin ? refreshAll : invalidateEventLedger}
             />
           </>
         )}

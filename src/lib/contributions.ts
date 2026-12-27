@@ -12,6 +12,7 @@ export interface ContributionBreakdown {
   total: number;
   selfAmount: number;
   selfCount: number;
+  selfModes: PaymentMode[];
   fromAmount: number;
   fromCount: number;
   upiAmount: number;
@@ -39,6 +40,7 @@ export function summarizeContributions(
   let total = 0;
   let selfAmount = 0;
   let selfCount = 0;
+  const selfModes: PaymentMode[] = [];
   let fromAmount = 0;
   let fromCount = 0;
   let upiAmount = 0;
@@ -65,6 +67,9 @@ export function summarizeContributions(
     if (isSelfContributor(item.contributor_name, memberName)) {
       selfAmount += item.amount;
       selfCount += 1;
+      if (!selfModes.includes(item.payment_mode)) {
+        selfModes.push(item.payment_mode);
+      }
     } else {
       fromAmount += item.amount;
       fromCount += 1;
@@ -98,6 +103,7 @@ export function summarizeContributions(
     total,
     selfAmount,
     selfCount,
+    selfModes,
     fromAmount,
     fromCount,
     upiAmount,
@@ -105,4 +111,37 @@ export function summarizeContributions(
     otherModeAmount,
     fromPeople,
   };
+}
+
+export interface MemberContributionGroup {
+  userId: string;
+  name: string;
+  total: number;
+  count: number;
+  items: Contribution[];
+}
+
+export function groupContributionsByMember(
+  contributions: Contribution[],
+  resolveMemberName: (userId: string) => string | undefined
+): MemberContributionGroup[] {
+  const map = new Map<string, MemberContributionGroup>();
+  for (const item of contributions) {
+    const name = resolveMemberName(item.user_id) ?? 'Member';
+    const prev = map.get(item.user_id);
+    if (prev) {
+      prev.total += item.amount;
+      prev.count += 1;
+      prev.items.push(item);
+    } else {
+      map.set(item.user_id, {
+        userId: item.user_id,
+        name,
+        total: item.amount,
+        count: 1,
+        items: [item],
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total);
 }

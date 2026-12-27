@@ -20,23 +20,25 @@ import {
   Button,
   Card,
   EmptyState,
+  IconBox,
   InputField,
   SegmentedTabs,
   SelectField,
   StatBox,
 } from '../design-system';
 import {
-  deleteContribution,
   deleteExpense,
   deletePaymentRequest,
   reviewPaymentRequest,
 } from '../lib/api';
 import {
+  groupContributionsByMember,
   isSelfContributor,
   summarizeContributions,
   type ContributionBreakdown,
 } from '../lib/contributions';
 import { formatDateRange, formatINR } from '../lib/format';
+import { TAB_STORAGE_KEYS, loadStoredTab, saveStoredTab } from '../lib/tabStorage';
 import {
   type AnnualEvent,
   type ApprovalStatus,
@@ -49,8 +51,6 @@ import { ContributionModal } from './ContributionModal';
 import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
 import {
   CollectionBreakdownModal,
-  ContributionBreakdownBox,
-  ContributionRow,
   ExpenseRow,
   PaymentRequestRow,
   PersonalHisabView,
@@ -66,6 +66,11 @@ interface AdminOverviewTabProps {
 }
 
 type AdminOverviewSection = 'members' | 'contributions' | 'expenses';
+const ADMIN_OVERVIEW_SECTIONS: readonly AdminOverviewSection[] = [
+  'members',
+  'contributions',
+  'expenses',
+];
 const EXPENSES_PAGE_SIZE = 20;
 
 interface MemberSummary {
@@ -86,11 +91,14 @@ export function AdminOverviewTab({
   expenses,
   onRefresh,
 }: AdminOverviewTabProps) {
-  const [section, setSection] = useState<AdminOverviewSection>('members');
+  const [section, setSection] = useState<AdminOverviewSection>(() =>
+    loadStoredTab(TAB_STORAGE_KEYS.adminOverviewSubtab, ADMIN_OVERVIEW_SECTIONS, 'members')
+  );
   const [search, setSearch] = useState('');
   const [expenseMemberFilter, setExpenseMemberFilter] = useState<string>('all');
   const [expensePage, setExpensePage] = useState<number>(1);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [selectedRecordedMemberId, setSelectedRecordedMemberId] = useState<string | null>(null);
 
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
@@ -238,6 +246,28 @@ export function AdminOverviewTab({
     [profiles]
   );
 
+  const recordedMemberGroups = useMemo(
+    () =>
+      groupContributionsByMember(
+        filteredContributions,
+        (uid) => profileMap.get(uid)?.name
+      ),
+    [filteredContributions, profileMap]
+  );
+
+  const selectedRecordedMember = useMemo(
+    () => recordedMemberGroups.find((g) => g.userId === selectedRecordedMemberId) ?? null,
+    [recordedMemberGroups, selectedRecordedMemberId]
+  );
+
+  const selectedRecordedBreakdown = useMemo(
+    () =>
+      selectedRecordedMember
+        ? summarizeContributions(selectedRecordedMember.items, selectedRecordedMember.name)
+        : null,
+    [selectedRecordedMember]
+  );
+
   const filteredExpenses = useMemo(() => {
     const q = search.trim().toLowerCase();
     return expenses.filter((e) => {
@@ -315,20 +345,6 @@ export function AdminOverviewTab({
     }
   };
 
-  const handleDeleteContro = async (id: string) => {
-    setDeletingId(id);
-    setActionError(null);
-    try {
-      await deleteContribution(id);
-      setConfirmDeleteId(null);
-      await onRefresh();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to delete contribution.');
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
   const handleDeleteExpense = async (id: string) => {
     setDeletingId(id);
     setActionError(null);
@@ -352,6 +368,7 @@ export function AdminOverviewTab({
         value={section}
         onChange={(next) => {
           setSection(next);
+          saveStoredTab(TAB_STORAGE_KEYS.adminOverviewSubtab, next);
           setConfirmDeleteId(null);
           setActionError(null);
         }}
@@ -647,14 +664,6 @@ export function AdminOverviewTab({
                         </strong>
                       </span>
                     </div>
-
-                    {row.controBreakdown.fromAmount > 0 && (
-                      <ContributionBreakdownBox
-                        breakdown={row.controBreakdown}
-                        tone="light"
-                        className="mt-1.5"
-                      />
-                    )}
                   </Card>
                 );
               })}
@@ -694,39 +703,45 @@ export function AdminOverviewTab({
             </div>
           )}
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
               <Wallet className="w-3.5 h-3.5" />
-              Recorded Contributions ({filteredContributions.length})
+              Recorded Contributions ({recordedMemberGroups.length})
             </h3>
-            {filteredContributions.length === 0 ? (
+            {recordedMemberGroups.length === 0 ? (
               <EmptyState
                 icon={<Wallet className="w-6 h-6 text-positive-ink" />}
                 title="No recorded contributions yet"
                 description="Approved member payments and admin entries are recorded here."
               />
             ) : (
-              filteredContributions.map((item) => {
-                const member = profileMap.get(item.user_id);
-                return (
-                  <ContributionRow
-                    key={item.id}
-                    item={item}
-                    memberTag={member?.name}
-                    isBehalf={!isSelfContributor(item.contributor_name, member?.name)}
-                    canEdit={isActiveEvent}
-                    confirmDelete={confirmDeleteId === `c-${item.id}`}
-                    deleting={deletingId === item.id}
-                    onRequestDelete={() => setConfirmDeleteId(`c-${item.id}`)}
-                    onCancelDelete={() => setConfirmDeleteId(null)}
-                    onConfirmDelete={() => handleDeleteContro(item.id)}
-                    onEdit={() => {
-                      setEditingContro(item);
-                      setControModalOpen(true);
-                    }}
-                  />
-                );
-              })
+              recordedMemberGroups.map((row) => (
+                <Card
+                  key={row.userId}
+                  padding="sm"
+                  onPress={() => setSelectedRecordedMemberId(row.userId)}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <IconBox variant="positive" size="sm">
+                        <ArrowDownLeft className="w-4 h-4" />
+                      </IconBox>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-ink truncate">{row.name}</p>
+                        <p className="text-[11px] text-ink-muted">
+                          {row.count} {row.count === 1 ? 'entry' : 'entries'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <p className="text-sm font-extrabold font-mono-num text-positive-ink">
+                        +{formatINR(row.total)}
+                      </p>
+                      <ChevronRight className="w-4 h-4 text-ink-subtle" />
+                    </div>
+                  </div>
+                </Card>
+              ))
             )}
           </div>
         </div>
@@ -921,6 +936,22 @@ export function AdminOverviewTab({
         pendingCount={eventTotals.pendingCount}
         showCollectedBy={true}
       />
+
+      {selectedRecordedMember && selectedRecordedBreakdown && (
+        <CollectionBreakdownModal
+          open={true}
+          onClose={() => setSelectedRecordedMemberId(null)}
+          title={`${selectedRecordedMember.name} — Breakdown`}
+          subtitle={`${event.title} (${event.event_year})`}
+          breakdown={selectedRecordedBreakdown}
+          onManageEntries={() => {
+            const uid = selectedRecordedMember.userId;
+            setSelectedRecordedMemberId(null);
+            setSelectedMemberId(uid);
+          }}
+          manageLabel="Manage Entries"
+        />
+      )}
     </div>
   );
 }

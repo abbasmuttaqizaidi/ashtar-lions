@@ -1,6 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { queryClient } from '../lib/queryClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { clearStoredTabs } from '../lib/tabStorage';
 import type { Profile } from '../types/database';
 
 interface AuthResult {
@@ -41,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [oauthError, setOauthError] = useState<string | null>(() => readOAuthErrorFromUrl());
+  const loadedUserIdRef = useRef<string | null>(null);
 
   const loadProfile = useCallback(async (userId: string) => {
     const { data, error } = await supabase
@@ -51,11 +54,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (error) {
       console.error('Failed to fetch profile:', error.message);
+      loadedUserIdRef.current = null;
       setProfile(null);
       return;
     }
 
     if (data) {
+      loadedUserIdRef.current = userId;
       setProfile(data as Profile);
       return;
     }
@@ -64,10 +69,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: createdProfile, error: rpcError } = await supabase.rpc('ensure_oauth_profile');
     if (rpcError) {
       console.error('Failed to provision OAuth profile:', rpcError.message);
+      loadedUserIdRef.current = null;
       setProfile(null);
       return;
     }
 
+    loadedUserIdRef.current = userId;
     setProfile(createdProfile as Profile);
   }, []);
 
@@ -84,24 +91,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
+    let initResolved = false;
 
     supabase.auth.getSession().then(async ({ data }) => {
       if (!active) return;
       setSession(data.session);
       if (data.session?.user?.id) {
         await loadProfile(data.session.user.id);
+      } else {
+        loadedUserIdRef.current = null;
+        setProfile(null);
       }
+      initResolved = true;
       if (active) setLoading(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+      if (!active) return;
+      const nextUid = nextSession?.user?.id ?? null;
+      if (!initResolved || (nextUid && nextUid !== loadedUserIdRef.current)) {
+        setLoading(true);
+      }
       setSession(nextSession);
-      if (nextSession?.user?.id) {
-        await loadProfile(nextSession.user.id);
+      if (nextUid) {
+        await loadProfile(nextUid);
       } else {
+        loadedUserIdRef.current = null;
         setProfile(null);
       }
-      setLoading(false);
+      initResolved = true;
+      if (active) setLoading(false);
     });
 
     return () => {
@@ -132,6 +151,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } finally {
+      queryClient.clear();
+      clearStoredTabs();
+      loadedUserIdRef.current = null;
       setSession(null);
       setProfile(null);
     }

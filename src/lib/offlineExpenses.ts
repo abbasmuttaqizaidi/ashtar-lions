@@ -24,40 +24,24 @@ export interface QueuedExpense {
 
 export const OFFLINE_QUEUE_EVENT = 'al-offline-expense-queue-changed';
 
-function draftStorageKey(eventId: string, userId: string): string {
-  return `al_expense_form_draft_${eventId}_${userId}`;
-}
+// Pure in-memory session stores (zero browser storage usage)
+const draftStore = new Map<string, ExpenseFormDraft>();
+const queueStore = new Map<string, QueuedExpense[]>();
 
-function queueStorageKey(ownerProfileId: string): string {
-  return `al_offline_expense_queue_${ownerProfileId}`;
+function draftKey(eventId: string, userId: string): string {
+  return `${eventId}:${userId}`;
 }
 
 export function loadExpenseFormDraft(
   eventId: string,
   userId: string
 ): ExpenseFormDraft | null {
-  try {
-    const raw = localStorage.getItem(draftStorageKey(eventId, userId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ExpenseFormDraft>;
-    if (
-      !parsed ||
-      (!parsed.title?.trim() && !parsed.amount?.trim() && !parsed.note?.trim())
-    ) {
-      return null;
-    }
-    return {
-      title: parsed.title ?? '',
-      amount: parsed.amount ?? '',
-      spentBy: parsed.spentBy ?? '',
-      spentOn: parsed.spentOn ?? '',
-      note: parsed.note ?? '',
-      selectedUserId: parsed.selectedUserId,
-      savedAt: parsed.savedAt ?? new Date().toISOString(),
-    };
-  } catch {
+  const existing = draftStore.get(draftKey(eventId, userId));
+  if (!existing) return null;
+  if (!existing.title.trim() && !existing.amount.trim() && !existing.note.trim()) {
     return null;
   }
+  return existing;
 }
 
 export function saveExpenseFormDraft(
@@ -65,56 +49,37 @@ export function saveExpenseFormDraft(
   userId: string,
   draft: Omit<ExpenseFormDraft, 'savedAt'>
 ): void {
-  try {
-    const hasContent =
-      draft.title.trim().length > 0 ||
-      draft.amount.trim().length > 0 ||
-      draft.note.trim().length > 0;
-    if (!hasContent) {
-      localStorage.removeItem(draftStorageKey(eventId, userId));
-      return;
-    }
-    const payload: ExpenseFormDraft = {
-      ...draft,
-      savedAt: new Date().toISOString(),
-    };
-    localStorage.setItem(draftStorageKey(eventId, userId), JSON.stringify(payload));
-  } catch {
-    // Ignore storage quota / private mode errors
+  const hasContent =
+    draft.title.trim().length > 0 ||
+    draft.amount.trim().length > 0 ||
+    draft.note.trim().length > 0;
+  const key = draftKey(eventId, userId);
+  if (!hasContent) {
+    draftStore.delete(key);
+    return;
   }
+  draftStore.set(key, {
+    ...draft,
+    savedAt: new Date().toISOString(),
+  });
 }
 
 export function clearExpenseFormDraft(eventId: string, userId: string): void {
-  try {
-    localStorage.removeItem(draftStorageKey(eventId, userId));
-  } catch {
-    // Ignore storage errors
-  }
+  draftStore.delete(draftKey(eventId, userId));
 }
 
 export function getQueuedExpenses(ownerProfileId: string): QueuedExpense[] {
-  try {
-    const raw = localStorage.getItem(queueStorageKey(ownerProfileId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as QueuedExpense[]) : [];
-  } catch {
-    return [];
-  }
+  return queueStore.get(ownerProfileId) ?? [];
 }
 
 function writeQueuedExpenses(ownerProfileId: string, items: QueuedExpense[]): void {
-  try {
-    if (items.length === 0) {
-      localStorage.removeItem(queueStorageKey(ownerProfileId));
-    } else {
-      localStorage.setItem(queueStorageKey(ownerProfileId), JSON.stringify(items));
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(OFFLINE_QUEUE_EVENT));
-    }
-  } catch {
-    // Ignore storage errors
+  if (items.length === 0) {
+    queueStore.delete(ownerProfileId);
+  } else {
+    queueStore.set(ownerProfileId, items);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OFFLINE_QUEUE_EVENT));
   }
 }
 

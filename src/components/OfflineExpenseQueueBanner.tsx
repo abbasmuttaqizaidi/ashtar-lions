@@ -95,13 +95,11 @@ export function OfflineExpenseQueueBanner({
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener(OFFLINE_QUEUE_EVENT, handleQueueChanged);
-    window.addEventListener('storage', handleQueueChanged);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, handleQueueChanged);
-      window.removeEventListener('storage', handleQueueChanged);
     };
   }, [reloadQueue, syncQueue]);
 

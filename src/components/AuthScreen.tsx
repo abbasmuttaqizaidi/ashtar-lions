@@ -24,53 +24,45 @@ export function AuthScreen() {
     <div className="min-h-dvh bg-canvas-outer flex justify-center">
       <div className="w-full max-w-md bg-surface min-h-dvh shadow-sm flex flex-col">
         {/* Header */}
-        <div className="bg-primary text-primary-foreground px-6 pt-10 pb-8 rounded-b-3xl shadow-md">
-          <div className="flex items-center gap-3.5 mb-4">
-            <img
-              src="/brand-emblem.png"
-              alt="AshtarLions Logo"
-              className="w-14 h-14 rounded-2xl object-cover shrink-0 shadow-md ring-1 ring-white/15"
-            />
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight">AshtarLions</h1>
-              <p className="text-xs text-slate-300 font-medium">
-                Annual Event Contributions &amp; Expenses
-              </p>
-            </div>
-          </div>
-
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Sign in with your Google account to record your annual event contributions and track
-            your expenses.
+        <div className="bg-black text-white px-6 pt-[calc(1.75rem+env(safe-area-inset-top))] pb-6 rounded-b-3xl shadow-md text-center flex flex-col items-center">
+          <img
+            src="/brand-logo.png"
+            alt="AshtarLions Logo"
+            className="w-32 h-32 object-contain mx-auto"
+          />
+          <p className="text-xs text-slate-300 font-medium mt-1">
+            Annual Event Contributions &amp; Expenses
           </p>
         </div>
 
         {/* Sign-In Body */}
-        <div className="px-6 pt-8 pb-8 flex-1 flex flex-col">
-          <Card padding="lg" className="space-y-4">
-            <div>
-              <h2 className="text-base font-extrabold text-ink">Sign in to continue</h2>
-              <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                New members are registered automatically on first sign-in.
-              </p>
-            </div>
+        <div className="px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] flex-1 flex flex-col">
+          <div className="flex-1 flex flex-col justify-center py-4">
+            <Card padding="lg" className="space-y-4">
+              <div>
+                <h2 className="text-base font-extrabold text-ink">Sign in to continue</h2>
+                <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                  New members are registered automatically on first sign-in.
+                </p>
+              </div>
 
-            {displayError && <Alert variant="error">{displayError}</Alert>}
+              {displayError && <Alert variant="error">{displayError}</Alert>}
 
-            <Button
-              variant="outline"
-              size="lg"
-              fullWidth
-              disabled={submitting}
-              onClick={() => void handleGoogleSignIn()}
-              icon={<GoogleIcon />}
-              className="border-border-strong font-bold text-ink"
-            >
-              {submitting ? 'Redirecting to Google...' : 'Continue with Google'}
-            </Button>
-          </Card>
+              <Button
+                variant="outline"
+                size="lg"
+                fullWidth
+                disabled={submitting}
+                onClick={() => void handleGoogleSignIn()}
+                icon={<GoogleIcon />}
+                className="border-border-strong font-bold text-ink"
+              >
+                {submitting ? 'Redirecting to Google...' : 'Continue with Google'}
+              </Button>
+            </Card>
+          </div>
 
-          <div className="mt-auto pt-6">
+          <div className="pt-4">
             <Alert variant="info" icon={<ShieldCheck className="w-4 h-4 text-positive" />}>
               <strong>Privacy Built-in:</strong> Secondary members can only view and update their own
               entries. Only the <strong>Super Admin</strong> can view all members&apos; contributions

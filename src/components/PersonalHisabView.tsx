@@ -3,6 +3,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Check,
+  ChevronRight,
   Clock,
   Lock,
   Pencil,
@@ -34,11 +35,13 @@ import {
   reviewPaymentRequest,
 } from '../lib/api';
 import {
+  groupContributionsByMember,
   isSelfContributor,
   summarizeContributions,
   type ContributionBreakdown,
 } from '../lib/contributions';
 import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
+import { TAB_STORAGE_KEYS, loadStoredTab, saveStoredTab } from '../lib/tabStorage';
 import {
   type AnnualEvent,
   type ApprovalStatus,
@@ -51,6 +54,8 @@ import { ContributionModal } from './ContributionModal';
 import { ExpenseDetailsModal, ExpenseModal } from './ExpenseModal';
 
 export type LedgerSection = 'all' | 'contro' | 'expenses';
+const LEDGER_SECTIONS: readonly LedgerSection[] = ['all', 'contro', 'expenses'];
+const SCOPE_OPTIONS: readonly ('mine' | 'all')[] = ['mine', 'all'];
 
 interface PersonalHisabViewProps {
   event: AnnualEvent;
@@ -58,6 +63,9 @@ interface PersonalHisabViewProps {
   contributions: Contribution[];
   paymentRequests: PaymentRequest[];
   expenses: Expense[];
+  sharedContributions?: Contribution[];
+  canViewSharedContributions?: boolean;
+  sharedMemberNames?: Record<string, string>;
   sharedExpenses?: Expense[];
   canViewSharedExpenses?: boolean;
   canEdit: boolean;
@@ -77,6 +85,9 @@ export function PersonalHisabView({
   contributions,
   paymentRequests,
   expenses,
+  sharedContributions,
+  canViewSharedContributions = false,
+  sharedMemberNames,
   sharedExpenses,
   canViewSharedExpenses = false,
   canEdit,
@@ -85,8 +96,21 @@ export function PersonalHisabView({
   hideSectionTabs = false,
   onRefresh,
 }: PersonalHisabViewProps) {
-  const [section, setSection] = useState<LedgerSection>(initialSection);
-  const [expenseScope, setExpenseScope] = useState<'mine' | 'all'>('mine');
+  const [section, setSection] = useState<LedgerSection>(() =>
+    hideSectionTabs
+      ? initialSection
+      : loadStoredTab(TAB_STORAGE_KEYS.myEntriesSubtab, LEDGER_SECTIONS, initialSection)
+  );
+  const [controScope, setControScope] = useState<'mine' | 'all'>(() =>
+    canViewSharedContributions
+      ? loadStoredTab(TAB_STORAGE_KEYS.memberControScope, SCOPE_OPTIONS, 'mine')
+      : 'mine'
+  );
+  const [expenseScope, setExpenseScope] = useState<'mine' | 'all'>(() =>
+    canViewSharedExpenses
+      ? loadStoredTab(TAB_STORAGE_KEYS.memberExpenseScope, SCOPE_OPTIONS, 'mine')
+      : 'mine'
+  );
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
@@ -99,6 +123,7 @@ export function PersonalHisabView({
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [selectedSharedMemberId, setSelectedSharedMemberId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const activeSection = hideSectionTabs ? initialSection : section;
@@ -117,6 +142,45 @@ export function PersonalHisabView({
     () => summarizeContributions(contributions, ownerProfile.name),
     [contributions, ownerProfile.name]
   );
+
+  const sharedControBreakdown = useMemo(
+    () =>
+      summarizeContributions(
+        sharedContributions ?? [],
+        (uid) => sharedMemberNames?.[uid] ?? (uid === ownerProfile.id ? ownerProfile.name : undefined)
+      ),
+    [sharedContributions, sharedMemberNames, ownerProfile.id, ownerProfile.name]
+  );
+
+  const sharedMemberTotals = useMemo(
+    () =>
+      groupContributionsByMember(
+        sharedContributions ?? [],
+        (uid) =>
+          sharedMemberNames?.[uid] ?? (uid === ownerProfile.id ? ownerProfile.name : undefined)
+      ),
+    [sharedContributions, sharedMemberNames, ownerProfile.id, ownerProfile.name]
+  );
+
+  const selectedSharedMember = useMemo(
+    () => sharedMemberTotals.find((m) => m.userId === selectedSharedMemberId) ?? null,
+    [sharedMemberTotals, selectedSharedMemberId]
+  );
+
+  const selectedSharedMemberBreakdown = useMemo(
+    () =>
+      selectedSharedMember
+        ? summarizeContributions(selectedSharedMember.items, selectedSharedMember.name)
+        : null,
+    [selectedSharedMember]
+  );
+
+  const showingAllContros =
+    activeSection === 'contro' &&
+    canViewSharedContributions &&
+    Boolean(sharedContributions) &&
+    controScope === 'all';
+  const activeControBreakdown = showingAllContros ? sharedControBreakdown : controBreakdown;
 
   const totals = useMemo(() => {
     const totalContro = contributions.reduce((sum, item) => sum + item.amount, 0);
@@ -244,9 +308,11 @@ export function PersonalHisabView({
         {activeSection === 'contro' && (
           <>
             <div className="flex items-baseline justify-between gap-2 mb-2">
-              <p className="text-xs text-slate-400 font-medium">Recorded</p>
+              <p className="text-xs text-slate-400 font-medium">
+                {showingAllContros ? 'All Event Collected' : 'Recorded'}
+              </p>
               <div className="flex items-baseline gap-2">
-                {controBreakdown.total > 0 && (
+                {activeControBreakdown.total > 0 && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -257,24 +323,41 @@ export function PersonalHisabView({
                   </Button>
                 )}
                 <p className="text-xl font-extrabold font-mono-num tracking-tight text-white">
-                  {formatINR(totals.totalContro)}
+                  {formatINR(showingAllContros ? sharedControBreakdown.total : totals.totalContro)}
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <StatBox
-                label="Approved"
-                value={String(contributions.length)}
-                icon={<ArrowDownLeft className="w-3 h-3" />}
-                tone="positive"
-              />
-              <StatBox
-                label={`Pending (${totals.pendingCount})`}
-                value={formatINR(totals.pendingAmount)}
-                icon={<Clock className="w-3 h-3" />}
-                tone="neutral"
-              />
-            </div>
+            {showingAllContros ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <StatBox
+                  label="Contributors"
+                  value={String(sharedMemberTotals.length)}
+                  icon={<Users className="w-3 h-3" />}
+                  tone="positive"
+                />
+                <StatBox
+                  label="Entries"
+                  value={String(sharedContributions?.length ?? 0)}
+                  icon={<ArrowDownLeft className="w-3 h-3" />}
+                  tone="neutral"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                <StatBox
+                  label="Approved"
+                  value={String(contributions.length)}
+                  icon={<ArrowDownLeft className="w-3 h-3" />}
+                  tone="positive"
+                />
+                <StatBox
+                  label={`Pending (${totals.pendingCount})`}
+                  value={formatINR(totals.pendingAmount)}
+                  icon={<Clock className="w-3 h-3" />}
+                  tone="neutral"
+                />
+              </div>
+            )}
           </>
         )}
 
@@ -425,7 +508,10 @@ export function PersonalHisabView({
       {!hideSectionTabs && (
         <SegmentedTabs
           value={activeSection}
-          onChange={setSection}
+          onChange={(next) => {
+            setSection(next);
+            saveStoredTab(TAB_STORAGE_KEYS.myEntriesSubtab, next);
+          }}
           options={[
             { value: 'all', label: `All (${contributions.length + expenses.length})` },
             {
@@ -441,7 +527,29 @@ export function PersonalHisabView({
       <div className="space-y-4">
         {activeSection === 'contro' && (
           <>
-            {openRequests.length > 0 && (
+            {canViewSharedContributions && sharedContributions && (
+              <SegmentedTabs
+                value={controScope}
+                onChange={(next) => {
+                  setControScope(next);
+                  saveStoredTab(TAB_STORAGE_KEYS.memberControScope, next);
+                }}
+                options={[
+                  {
+                    value: 'mine',
+                    label: `My Contributions (${contributions.length})`,
+                    activeTone: 'positive',
+                  },
+                  {
+                    value: 'all',
+                    label: `All Contributions (${sharedContributions.length})`,
+                    activeTone: 'positive',
+                  },
+                ]}
+              />
+            )}
+
+            {!showingAllContros && openRequests.length > 0 && (
               <div className="space-y-2.5">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5" />
@@ -467,25 +575,60 @@ export function PersonalHisabView({
               </div>
             )}
 
-            <div className="space-y-2.5">
-              {openRequests.length > 0 && (
+            <div className="space-y-2">
+              {!showingAllContros && openRequests.length > 0 && (
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
                   <Wallet className="w-3.5 h-3.5" />
                   Recorded Contributions ({contributions.length})
                 </h3>
               )}
-              {contributions.length === 0 ? (
+              {showingAllContros ? (
+                sharedMemberTotals.length === 0 ? (
+                  <EmptyState
+                    icon={<Wallet className="w-6 h-6 text-positive-ink" />}
+                    title="No recorded contributions yet"
+                    description="Approved contributions for this event will appear here."
+                  />
+                ) : (
+                  sharedMemberTotals.map((row) => (
+                    <Card
+                      key={row.userId}
+                      padding="sm"
+                      onPress={() => setSelectedSharedMemberId(row.userId)}
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <IconBox variant="positive" size="sm">
+                            <ArrowDownLeft className="w-4 h-4" />
+                          </IconBox>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-bold text-ink truncate">{row.name}</p>
+                            <p className="text-[11px] text-ink-muted">
+                              {row.count} {row.count === 1 ? 'entry' : 'entries'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <p className="text-sm font-extrabold font-mono-num text-positive-ink">
+                            +{formatINR(row.total)}
+                          </p>
+                          <ChevronRight className="w-4 h-4 text-ink-subtle" />
+                        </div>
+                      </div>
+                    </Card>
+                  ))
+                )
+              ) : contributions.length === 0 ? (
                 <EmptyState
                   icon={<Wallet className="w-6 h-6 text-positive-ink" />}
                   title="No recorded contributions yet"
-                  description="Tap 'Add Contribution' to pay via UPI QR. Payments appear here once approved by the Super Admin."
+                  description="Tap 'Pay / Contribute' to contribute. Payments appear here once approved by the Super Admin."
                 />
               ) : (
                 contributions.map((item) => (
                   <ContributionRow
                     key={item.id}
                     item={item}
-                    isBehalf={!isSelfContributor(item.contributor_name, ownerProfile.name)}
                     canEdit={canEdit && isSuperAdminView}
                     confirmDelete={confirmDeleteId === `c-${item.id}`}
                     deleting={deletingId === item.id}
@@ -509,7 +652,10 @@ export function PersonalHisabView({
               <div className="space-y-2">
                 <SegmentedTabs
                   value={expenseScope}
-                  onChange={setExpenseScope}
+                  onChange={(next) => {
+                    setExpenseScope(next);
+                    saveStoredTab(TAB_STORAGE_KEYS.memberExpenseScope, next);
+                  }}
                   options={[
                     {
                       value: 'mine',
@@ -629,7 +775,6 @@ export function PersonalHisabView({
                     <ContributionRow
                       key={`c-${entry.data.id}`}
                       item={entry.data}
-                      isBehalf={!isSelfContributor(entry.data.contributor_name, ownerProfile.name)}
                       canEdit={canEdit && isSuperAdminView}
                       confirmDelete={confirmDeleteId === `c-${entry.data.id}`}
                       deleting={deletingId === entry.data.id}
@@ -697,12 +842,23 @@ export function PersonalHisabView({
       <CollectionBreakdownModal
         open={breakdownOpen}
         onClose={() => setBreakdownOpen(false)}
-        title={`${ownerProfile.name} — Breakdown`}
+        title={showingAllContros ? 'Collection Breakdown' : `${ownerProfile.name} — Breakdown`}
         subtitle={event.title}
-        breakdown={controBreakdown}
-        pendingAmount={totals.pendingAmount}
-        pendingCount={totals.pendingCount}
+        breakdown={activeControBreakdown}
+        pendingAmount={showingAllContros ? 0 : totals.pendingAmount}
+        pendingCount={showingAllContros ? 0 : totals.pendingCount}
+        showCollectedBy={showingAllContros}
       />
+
+      {selectedSharedMember && selectedSharedMemberBreakdown && (
+        <CollectionBreakdownModal
+          open={true}
+          onClose={() => setSelectedSharedMemberId(null)}
+          title={`${selectedSharedMember.name} — Breakdown`}
+          subtitle={event.title}
+          breakdown={selectedSharedMemberBreakdown}
+        />
+      )}
     </div>
   );
 }
@@ -716,6 +872,8 @@ export function CollectionBreakdownModal({
   pendingAmount = 0,
   pendingCount = 0,
   showCollectedBy = false,
+  onManageEntries,
+  manageLabel = 'Manage Entries',
 }: {
   open: boolean;
   onClose: () => void;
@@ -725,6 +883,8 @@ export function CollectionBreakdownModal({
   pendingAmount?: number;
   pendingCount?: number;
   showCollectedBy?: boolean;
+  onManageEntries?: () => void;
+  manageLabel?: string;
 }) {
   const totalCount = breakdown.selfCount + breakdown.fromCount;
   return (
@@ -733,7 +893,7 @@ export function CollectionBreakdownModal({
         <Card variant="subtle" padding="md">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-ink">
                 Total Collected
               </p>
               <p className="text-[11px] text-ink-subtle font-mono-num">
@@ -746,78 +906,75 @@ export function CollectionBreakdownModal({
           </div>
         </Card>
 
-        <Card padding="md" className="divide-y divide-border py-1">
-          <div className="py-2 flex items-center justify-between gap-2 text-xs">
-            <span className="text-ink-muted font-medium">
-              Self ({breakdown.selfCount})
-            </span>
-            <span className="font-bold font-mono-num text-ink">
-              {formatINR(breakdown.selfAmount)}
-            </span>
-          </div>
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-canvas border-b border-border text-[10px] font-bold uppercase tracking-wide text-ink">
+                <th className="py-2 px-2.5">Source</th>
+                {showCollectedBy && <th className="py-2 px-2">Collected By</th>}
+                <th className="py-2 px-2">Type</th>
+                <th className="py-2 px-2.5 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border text-[11px] bg-surface">
+              {/* Pinned top row: Self */}
+              <tr className="bg-positive-soft/35">
+                <td className="py-2 px-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="positive" className="rounded-full!">
+                      Self
+                    </Badge>
+                    <span className="text-[10px] text-ink-muted font-mono-num">
+                      ({breakdown.selfCount})
+                    </span>
+                  </div>
+                </td>
+                {showCollectedBy && (
+                  <td className="py-2 px-2 text-ink-muted">Own</td>
+                )}
+                <td className="py-2 px-2 text-ink-muted whitespace-nowrap">
+                  {breakdown.selfModes.length > 0 ? breakdown.selfModes.join(' / ') : '—'}
+                </td>
+                <td className="py-2 px-2.5 text-right font-bold font-mono-num text-ink whitespace-nowrap">
+                  {formatINR(breakdown.selfAmount)}
+                </td>
+              </tr>
 
-          <div className="py-2 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-ink-muted font-medium">
-                From Others ({breakdown.fromCount})
-              </span>
-              <span className="font-bold font-mono-num text-positive-ink">
-                {formatINR(breakdown.fromAmount)}
-              </span>
-            </div>
-
-            {breakdown.fromPeople.length > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-canvas border-b border-border text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                      <th className="py-1.5 px-2.5">From</th>
-                      {showCollectedBy && <th className="py-1.5 px-2">Collected By</th>}
-                      <th className="py-1.5 px-2">Type</th>
-                      <th className="py-1.5 px-2.5 text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border text-[11px] bg-surface">
-                    {breakdown.fromPeople.map((p) => (
-                      <tr key={p.name}>
-                        <td className="py-1.5 px-2.5 font-semibold text-ink">{p.name}</td>
-                        {showCollectedBy && (
-                          <td className="py-1.5 px-2 text-ink-muted">
-                            {p.collectedBy.length > 0 ? p.collectedBy.join(', ') : '—'}
-                          </td>
-                        )}
-                        <td className="py-1.5 px-2 text-ink-muted whitespace-nowrap">
-                          {p.modes.join(' / ')}
-                        </td>
-                        <td className="py-1.5 px-2.5 text-right font-bold font-mono-num text-ink whitespace-nowrap">
-                          {formatINR(p.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  {breakdown.fromPeople.length > 1 && (
-                    <tfoot>
-                      <tr className="bg-canvas border-t border-border text-[11px] font-bold">
-                        <td
-                          className="py-1.5 px-2.5 text-ink-muted"
-                          colSpan={showCollectedBy ? 3 : 2}
-                        >
-                          Total
-                        </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono-num text-positive-ink whitespace-nowrap">
-                          {formatINR(breakdown.fromAmount)}
-                        </td>
-                      </tr>
-                    </tfoot>
+              {breakdown.fromPeople.map((p) => (
+                <tr key={p.name}>
+                  <td className="py-2 px-2.5 font-semibold text-ink">{p.name}</td>
+                  {showCollectedBy && (
+                    <td className="py-2 px-2 text-ink-muted">
+                      {p.collectedBy.length > 0 ? p.collectedBy.join(', ') : '—'}
+                    </td>
                   )}
-                </table>
-              </div>
-            )}
-          </div>
-        </Card>
+                  <td className="py-2 px-2 text-ink-muted whitespace-nowrap">
+                    {p.modes.join(' / ')}
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-bold font-mono-num text-ink whitespace-nowrap">
+                    {formatINR(p.amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-canvas border-t border-border text-[11px] font-bold">
+                <td
+                  className="py-2 px-2.5 text-ink"
+                  colSpan={showCollectedBy ? 3 : 2}
+                >
+                  Total
+                </td>
+                <td className="py-2 px-2.5 text-right font-mono-num text-positive-ink whitespace-nowrap">
+                  {formatINR(breakdown.total)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
         <Card padding="md" className="py-2.5">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted mb-1">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink mb-1">
             Payment Mode Summary
           </p>
           <div className="divide-y divide-border">
@@ -854,9 +1011,20 @@ export function CollectionBreakdownModal({
           </div>
         </Card>
 
-        <Button variant="outline" size="md" fullWidth onClick={onClose}>
-          Close
-        </Button>
+        {onManageEntries ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="outline" size="md" onClick={onClose}>
+              Close
+            </Button>
+            <Button variant="primary" size="md" onClick={onManageEntries}>
+              {manageLabel}
+            </Button>
+          </div>
+        ) : (
+          <Button variant="outline" size="md" fullWidth onClick={onClose}>
+            Close
+          </Button>
+        )}
       </div>
     </BottomSheet>
   );

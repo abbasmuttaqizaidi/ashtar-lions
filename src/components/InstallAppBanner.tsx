@@ -7,16 +7,12 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-const DISMISS_KEY = 'al_install_banner_dismissed';
-
 function isRunningStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   const navigatorStandalone =
     'standalone' in window.navigator &&
     Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-  return (
-    navigatorStandalone || window.matchMedia('(display-mode: standalone)').matches
-  );
+  return navigatorStandalone || window.matchMedia('(display-mode: standalone)').matches;
 }
 
 function isIosDevice(): boolean {
@@ -26,13 +22,7 @@ function isIosDevice(): boolean {
 
 export function InstallAppBanner() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissed, setDismissed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(DISMISS_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [dismissed, setDismissed] = useState(false);
   const [standalone, setStandalone] = useState<boolean>(() => isRunningStandalone());
   const [showIosGuide, setShowIosGuide] = useState(false);
 
@@ -62,11 +52,6 @@ export function InstallAppBanner() {
 
   const handleDismiss = () => {
     setDismissed(true);
-    try {
-      localStorage.setItem(DISMISS_KEY, '1');
-    } catch {
-      // Ignore storage errors in private mode
-    }
   };
 
   const handleInstallClick = async () => {

@@ -296,3 +296,24 @@ export async function setMemberExpenseSharing(
   });
   if (error) throw new Error(error.message);
 }
+
+export async function setMemberContributionSharing(
+  userId: string,
+  allowShare: boolean
+): Promise<void> {
+  const { error } = await supabase.rpc('set_member_contribution_sharing', {
+    target_user_id: userId,
+    allow_share: allowShare,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchSharedMemberNames(): Promise<Record<string, string>> {
+  const { data, error } = await supabase.rpc('get_member_display_names');
+  if (error) throw new Error(error.message);
+  const map: Record<string, string> = {};
+  for (const row of (data ?? []) as { id: string; name: string }[]) {
+    map[row.id] = row.name;
+  }
+  return map;
+}
