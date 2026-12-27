@@ -1,0 +1,366 @@
+-- ============================================================================
+-- Ashtar Lions — Dedicated Schema ("ashtar_lions") & Row Level Security (RLS)
+-- Keeps the database cleanly separated from any existing tables in "public".
+-- ============================================================================
+
+-- 0. Dedicated schema & permissions
+create schema if not exists ashtar_lions;
+
+grant usage on schema ashtar_lions to anon, authenticated, service_role;
+
+-- 1. Profiles table (linked to Supabase Auth users)
+create table if not exists ashtar_lions.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) >= 2),
+  username text not null unique check (username = lower(trim(username)) and char_length(username) >= 3),
+  role text not null default 'member' check (role in ('super_admin', 'member')),
+  created_at timestamptz not null default now()
+);
+
+-- 2. Annual Events table
+create table if not exists ashtar_lions.annual_events (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(trim(title)) >= 2),
+  event_year integer not null check (event_year between 2000 and 2100),
+  description text default '',
+  status text not null default 'active' check (status in ('active', 'closed')),
+  created_by uuid references ashtar_lions.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- 3. Contributions (Contro) table
+create table if not exists ashtar_lions.contributions (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
+  user_id uuid not null references ashtar_lions.profiles(id) on delete cascade,
+  amount numeric(12, 2) not null check (amount > 0),
+  contributor_name text not null default '',
+  payment_mode text not null default 'Cash' check (payment_mode in ('Cash', 'UPI', 'Bank Transfer', 'Other')),
+  note text default '',
+  contributed_on date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+-- 4. Expenses (Kharch) table
+create table if not exists ashtar_lions.expenses (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references ashtar_lions.annual_events(id) on delete cascade,
+  user_id uuid not null references ashtar_lions.profiles(id) on delete cascade,
+  title text not null check (char_length(trim(title)) >= 1),
+  amount numeric(12, 2) not null check (amount > 0),
+  category text not null default 'General',
+  spent_by text not null default '',
+  note text default '',
+  spent_on date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+-- Grants on tables inside ashtar_lions schema (RLS controls actual row access)
+grant select, insert, update, delete on all tables in schema ashtar_lions to authenticated, service_role;
+grant select on ashtar_lions.profiles to anon;
+
+-- Indexes for fast event + user queries
+create index if not exists idx_al_annual_events_year on ashtar_lions.annual_events (event_year desc, created_at desc);
+create index if not exists idx_al_contributions_event_user on ashtar_lions.contributions (event_id, user_id, contributed_on desc);
+create index if not exists idx_al_expenses_event_user on ashtar_lions.expenses (event_id, user_id, spent_on desc);
+
+-- ============================================================================
+-- Helper Functions & Triggers
+-- ============================================================================
+
+-- Check whether the current authenticated user is a Super Admin
+create or replace function ashtar_lions.is_super_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select exists (
+    select 1
+    from ashtar_lions.profiles
+    where id = auth.uid()
+      and role = 'super_admin'
+  );
+$$;
+
+-- Public username availability check for Sign Up form (does not leak user data)
+create or replace function ashtar_lions.is_username_available(check_username text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ashtar_lions, public
+as $$
+  select not exists (
+    select 1
+    from ashtar_lions.profiles
+    where username = lower(trim(check_username))
+  );
+$$;
+
+grant execute on function ashtar_lions.is_super_admin() to authenticated;
+grant execute on function ashtar_lions.is_username_available(text) to anon, authenticated;
+
+-- Allow Super Admin to promote or demote members safely
+create or replace function ashtar_lions.set_member_role(target_user_id uuid, new_role text)
+returns void
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+declare
+  admin_count integer;
+begin
+  if not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can change user roles.';
+  end if;
+
+  if new_role not in ('super_admin', 'member') then
+    raise exception 'Invalid role: %', new_role;
+  end if;
+
+  if target_user_id = auth.uid() and new_role <> 'super_admin' then
+    select count(*) into admin_count from ashtar_lions.profiles where role = 'super_admin';
+    if admin_count <= 1 then
+      raise exception 'Cannot demote the last remaining Super Admin.';
+    end if;
+  end if;
+
+  update ashtar_lions.profiles
+  set role = new_role
+  where id = target_user_id;
+end;
+$$;
+
+grant execute on function ashtar_lions.set_member_role(uuid, text) to authenticated;
+
+-- Automatically create a profile row ONLY for Ashtar Lions sign-ups
+create or replace function ashtar_lions.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+declare
+  raw_name text;
+  raw_username text;
+  assigned_role text;
+begin
+  -- Ignore auth sign-ups from other projects sharing this Supabase instance
+  if coalesce(new.raw_user_meta_data ->> 'app', '') <> 'ashtar_lions' then
+    return new;
+  end if;
+
+  raw_name := coalesce(nullif(trim(new.raw_user_meta_data ->> 'name'), ''), 'Member');
+  raw_username := lower(trim(coalesce(new.raw_user_meta_data ->> 'username', split_part(new.email, '@', 1))));
+
+  -- First registered Ashtar Lions account automatically becomes Super Admin
+  if not exists (select 1 from ashtar_lions.profiles where role = 'super_admin') then
+    assigned_role := 'super_admin';
+  else
+    assigned_role := 'member';
+  end if;
+
+  insert into ashtar_lions.profiles (id, name, username, role)
+  values (new.id, raw_name, raw_username, assigned_role);
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_ashtar_lions_auth_user_created on auth.users;
+create trigger on_ashtar_lions_auth_user_created
+  after insert on auth.users
+  for each row execute function ashtar_lions.handle_new_user();
+
+-- Prevent secondary users from escalating their own role via direct updates
+create or replace function ashtar_lions.guard_profile_role_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ashtar_lions, public
+as $$
+begin
+  if new.role is distinct from old.role and not ashtar_lions.is_super_admin() then
+    raise exception 'Only Super Admin can change roles.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_profile_role_update on ashtar_lions.profiles;
+create trigger trg_guard_profile_role_update
+  before update on ashtar_lions.profiles
+  for each row execute function ashtar_lions.guard_profile_role_update();
+
+-- ============================================================================
+-- Row Level Security (RLS)
+-- ============================================================================
+
+alter table ashtar_lions.profiles enable row level security;
+alter table ashtar_lions.annual_events enable row level security;
+alter table ashtar_lions.contributions enable row level security;
+alter table ashtar_lions.expenses enable row level security;
+
+-- Profiles: users read only their own profile; Super Admin reads all profiles
+drop policy if exists "profiles_select_own_or_admin" on ashtar_lions.profiles;
+create policy "profiles_select_own_or_admin"
+  on ashtar_lions.profiles for select
+  using (id = auth.uid() or ashtar_lions.is_super_admin());
+
+drop policy if exists "profiles_update_own_or_admin" on ashtar_lions.profiles;
+create policy "profiles_update_own_or_admin"
+  on ashtar_lions.profiles for update
+  using (id = auth.uid() or ashtar_lions.is_super_admin())
+  with check (id = auth.uid() or ashtar_lions.is_super_admin());
+
+-- Annual Events: any signed-in user can view; only Super Admin can create/edit/delete
+drop policy if exists "events_select_authenticated" on ashtar_lions.annual_events;
+create policy "events_select_authenticated"
+  on ashtar_lions.annual_events for select
+  using (auth.uid() is not null);
+
+drop policy if exists "events_insert_admin" on ashtar_lions.annual_events;
+create policy "events_insert_admin"
+  on ashtar_lions.annual_events for insert
+  with check (ashtar_lions.is_super_admin());
+
+drop policy if exists "events_update_admin" on ashtar_lions.annual_events;
+create policy "events_update_admin"
+  on ashtar_lions.annual_events for update
+  using (ashtar_lions.is_super_admin())
+  with check (ashtar_lions.is_super_admin());
+
+drop policy if exists "events_delete_admin" on ashtar_lions.annual_events;
+create policy "events_delete_admin"
+  on ashtar_lions.annual_events for delete
+  using (ashtar_lions.is_super_admin());
+
+-- Contributions: ONLY owner or Super Admin can read; active event required for member writes
+drop policy if exists "contributions_select_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_select_own_or_admin"
+  on ashtar_lions.contributions for select
+  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+
+drop policy if exists "contributions_insert_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_insert_own_or_admin"
+  on ashtar_lions.contributions for insert
+  with check (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+drop policy if exists "contributions_update_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_update_own_or_admin"
+  on ashtar_lions.contributions for update
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  )
+  with check (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+drop policy if exists "contributions_delete_own_or_admin" on ashtar_lions.contributions;
+create policy "contributions_delete_own_or_admin"
+  on ashtar_lions.contributions for delete
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+-- Expenses: ONLY owner or Super Admin can read; active event required for member writes
+drop policy if exists "expenses_select_own_or_admin" on ashtar_lions.expenses;
+create policy "expenses_select_own_or_admin"
+  on ashtar_lions.expenses for select
+  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+
+drop policy if exists "expenses_insert_own_or_admin" on ashtar_lions.expenses;
+create policy "expenses_insert_own_or_admin"
+  on ashtar_lions.expenses for insert
+  with check (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+drop policy if exists "expenses_update_own_or_admin" on ashtar_lions.expenses;
+create policy "expenses_update_own_or_admin"
+  on ashtar_lions.expenses for update
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  )
+  with check (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+drop policy if exists "expenses_delete_own_or_admin" on ashtar_lions.expenses;
+create policy "expenses_delete_own_or_admin"
+  on ashtar_lions.expenses for delete
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
+
+-- ============================================================================
+-- Seed initial Annual Event (only if none exists)
+-- ============================================================================
+insert into ashtar_lions.annual_events (title, event_year, description, status)
+select 'Annual Event 2026', 2026, 'Primary annual event contribution and expense ledger', 'active'
+where not exists (select 1 from ashtar_lions.annual_events);
+
+-- ============================================================================
+-- IMPORTANT: Expose "ashtar_lions" schema in Supabase API:
+-- Dashboard -> Project Settings -> Data API -> Exposed schemas -> add "ashtar_lions"
+-- ============================================================================

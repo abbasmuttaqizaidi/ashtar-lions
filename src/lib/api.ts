@@ -1,0 +1,186 @@
+import { supabase } from './supabase';
+import type {
+  AnnualEvent,
+  Contribution,
+  EventStatus,
+  Expense,
+  PaymentMode,
+  Profile,
+  UserRole,
+} from '../types/database';
+
+export async function fetchEvents(): Promise<AnnualEvent[]> {
+  const { data, error } = await supabase
+    .from('annual_events')
+    .select('*')
+    .order('event_year', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AnnualEvent[];
+}
+
+export async function createAnnualEvent(input: {
+  title: string;
+  event_year: number;
+  description: string;
+  created_by: string;
+}): Promise<AnnualEvent> {
+  const { data, error } = await supabase
+    .from('annual_events')
+    .insert({
+      title: input.title.trim(),
+      event_year: input.event_year,
+      description: input.description.trim(),
+      created_by: input.created_by,
+      status: 'active',
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as AnnualEvent;
+}
+
+export async function updateAnnualEventStatus(eventId: string, status: EventStatus): Promise<void> {
+  const { error } = await supabase
+    .from('annual_events')
+    .update({ status })
+    .eq('id', eventId);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteAnnualEvent(eventId: string): Promise<void> {
+  const { error } = await supabase.from('annual_events').delete().eq('id', eventId);
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchContributions(eventId: string, userId?: string): Promise<Contribution[]> {
+  let query = supabase
+    .from('contributions')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('contributed_on', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (userId) {
+    query = query.eq('user_id', userId);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Contribution[]).map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+export async function saveContribution(input: {
+  id?: string;
+  event_id: string;
+  user_id: string;
+  amount: number;
+  contributor_name: string;
+  payment_mode: PaymentMode;
+  note: string;
+  contributed_on: string;
+}): Promise<void> {
+  const payload = {
+    event_id: input.event_id,
+    user_id: input.user_id,
+    amount: input.amount,
+    contributor_name: input.contributor_name.trim(),
+    payment_mode: input.payment_mode,
+    note: input.note.trim(),
+    contributed_on: input.contributed_on,
+  };
+
+  if (input.id) {
+    const { error } = await supabase.from('contributions').update(payload).eq('id', input.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from('contributions').insert(payload);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deleteContribution(id: string): Promise<void> {
+  const { error } = await supabase.from('contributions').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchExpenses(eventId: string, userId?: string): Promise<Expense[]> {
+  let query = supabase
+    .from('expenses')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('spent_on', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (userId) {
+    query = query.eq('user_id', userId);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Expense[]).map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+export async function saveExpense(input: {
+  id?: string;
+  event_id: string;
+  user_id: string;
+  title: string;
+  amount: number;
+  category: string;
+  spent_by: string;
+  note: string;
+  spent_on: string;
+}): Promise<void> {
+  const payload = {
+    event_id: input.event_id,
+    user_id: input.user_id,
+    title: input.title.trim(),
+    amount: input.amount,
+    category: input.category,
+    spent_by: input.spent_by.trim(),
+    note: input.note.trim(),
+    spent_on: input.spent_on,
+  };
+
+  if (input.id) {
+    const { error } = await supabase.from('expenses').update(payload).eq('id', input.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from('expenses').insert(payload);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deleteExpense(id: string): Promise<void> {
+  const { error } = await supabase.from('expenses').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchAllProfiles(): Promise<Profile[]> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .order('role', { ascending: false })
+    .order('name', { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Profile[];
+}
+
+export async function setMemberRole(userId: string, role: UserRole): Promise<void> {
+  const { error } = await supabase.rpc('set_member_role', {
+    target_user_id: userId,
+    new_role: role,
+  });
+  if (error) throw new Error(error.message);
+}
