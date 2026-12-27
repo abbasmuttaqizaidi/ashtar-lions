@@ -13,17 +13,17 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  default: 'bg-surface border border-border rounded-2xl shadow-2xs',
-  primary: 'bg-hero text-hero-foreground border border-white/10 rounded-3xl shadow-lg shadow-slate-950/20',
-  dashed: 'bg-surface border border-dashed border-border-strong rounded-2xl',
-  subtle: 'bg-canvas border border-border rounded-2xl',
+  default: 'bg-surface border border-border rounded-xl shadow-2xs',
+  primary: 'bg-hero text-hero-foreground border border-white/10 rounded-2xl shadow-lg shadow-slate-950/20',
+  dashed: 'bg-surface border border-dashed border-border-strong rounded-xl',
+  subtle: 'bg-canvas border border-border rounded-xl',
 };
 
 const PADDING_CLASSES: Record<CardPadding, string> = {
   none: '',
-  sm: 'p-3.5',
-  md: 'p-4',
-  lg: 'p-5',
+  sm: 'p-3',
+  md: 'p-3.5',
+  lg: 'p-4',
 };
 
 export function Card({

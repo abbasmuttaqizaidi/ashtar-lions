@@ -39,7 +39,7 @@ import { isSupabaseConfigured } from './lib/supabase';
 import type { AnnualEvent, Contribution, Expense, PaymentRequest, Profile } from './types/database';
 
 type AdminTab = 'overview' | 'my-entries' | 'events' | 'members';
-type MemberTab = 'summary' | 'contributions' | 'expenses';
+type MemberTab = 'expenses' | 'contributions';
 
 function MainApp() {
   const { session, profile, loading, signOut, refreshProfile } = useAuth();
@@ -53,7 +53,7 @@ function MainApp() {
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
-  const [memberTab, setMemberTab] = useState<MemberTab>('summary');
+  const [memberTab, setMemberTab] = useState<MemberTab>('expenses');
 
   const isSuperAdmin = profile?.role === 'super_admin';
 
@@ -72,11 +72,19 @@ function MainApp() {
         fetchEvents(),
         profile.role === 'super_admin' ? fetchAllProfiles() : Promise.resolve([profile]),
       ]);
-      setEvents(eventList);
+      const visibleEvents =
+        profile.role === 'super_admin'
+          ? eventList
+          : eventList.filter((e) => e.status === 'active');
+      setEvents(visibleEvents);
       setProfiles(profileList);
       setSelectedEventId((prev) => {
-        if (prev && eventList.some((e) => e.id === prev)) return prev;
-        const activeFirst = eventList.find((e) => e.status === 'active') ?? eventList[0];
+        if (profile.role !== 'super_admin') {
+          const activeOnly = visibleEvents.find((e) => e.status === 'active');
+          return activeOnly ? activeOnly.id : '';
+        }
+        if (prev && visibleEvents.some((e) => e.id === prev)) return prev;
+        const activeFirst = visibleEvents.find((e) => e.status === 'active') ?? visibleEvents[0];
         return activeFirst ? activeFirst.id : '';
       });
     } catch (err) {
@@ -113,11 +121,20 @@ function MainApp() {
   useEffect(() => {
     if (profile) {
       void loadEventsAndProfiles();
+    } else {
+      setEvents([]);
+      setSelectedEventId('');
+      setProfiles([]);
+      setContributions([]);
+      setPaymentRequests([]);
+      setExpenses([]);
+      setAdminTab('overview');
+      setMemberTab('expenses');
     }
   }, [profile, loadEventsAndProfiles]);
 
   useEffect(() => {
-    if (profile && selectedEventId) {
+    if (profile) {
       void loadEventLedger();
     }
   }, [profile, selectedEventId, loadEventLedger]);
@@ -131,19 +148,34 @@ function MainApp() {
     [events, selectedEventId]
   );
 
+  const eventContributions = useMemo(
+    () => (selectedEventId ? contributions.filter((c) => c.event_id === selectedEventId) : []),
+    [contributions, selectedEventId]
+  );
+
+  const eventPaymentRequests = useMemo(
+    () => (selectedEventId ? paymentRequests.filter((r) => r.event_id === selectedEventId) : []),
+    [paymentRequests, selectedEventId]
+  );
+
+  const eventExpenses = useMemo(
+    () => (selectedEventId ? expenses.filter((e) => e.event_id === selectedEventId) : []),
+    [expenses, selectedEventId]
+  );
+
   const myContributions = useMemo(
-    () => (profile ? contributions.filter((c) => c.user_id === profile.id) : []),
-    [contributions, profile]
+    () => (profile ? eventContributions.filter((c) => c.user_id === profile.id) : []),
+    [eventContributions, profile]
   );
 
   const myPaymentRequests = useMemo(
-    () => (profile ? paymentRequests.filter((r) => r.user_id === profile.id) : []),
-    [paymentRequests, profile]
+    () => (profile ? eventPaymentRequests.filter((r) => r.user_id === profile.id) : []),
+    [eventPaymentRequests, profile]
   );
 
   const myExpenses = useMemo(
-    () => (profile ? expenses.filter((e) => e.user_id === profile.id) : []),
-    [expenses, profile]
+    () => (profile ? eventExpenses.filter((e) => e.user_id === profile.id) : []),
+    [eventExpenses, profile]
   );
 
   const navItems = useMemo<BottomNavItem[]>(() => {
@@ -182,11 +214,11 @@ function MainApp() {
 
     return [
       {
-        id: 'summary',
-        label: 'Summary',
-        icon: <LayoutDashboard className="w-5 h-5" />,
-        active: memberTab === 'summary',
-        onClick: () => setMemberTab('summary'),
+        id: 'expenses',
+        label: 'Expenses',
+        icon: <Receipt className="w-5 h-5" />,
+        active: memberTab === 'expenses',
+        onClick: () => setMemberTab('expenses'),
       },
       {
         id: 'contributions',
@@ -194,13 +226,6 @@ function MainApp() {
         icon: <Wallet className="w-5 h-5" />,
         active: memberTab === 'contributions',
         onClick: () => setMemberTab('contributions'),
-      },
-      {
-        id: 'expenses',
-        label: 'Expenses',
-        icon: <Receipt className="w-5 h-5" />,
-        active: memberTab === 'expenses',
-        onClick: () => setMemberTab('expenses'),
       },
     ];
   }, [isSuperAdmin, adminTab, memberTab]);
@@ -334,11 +359,12 @@ function MainApp() {
               {adminTab === 'overview' &&
                 (selectedEvent ? (
                   <AdminOverviewTab
+                    key={selectedEvent.id}
                     event={selectedEvent}
                     profiles={profiles}
-                    contributions={contributions}
-                    paymentRequests={paymentRequests}
-                    expenses={expenses}
+                    contributions={eventContributions}
+                    paymentRequests={eventPaymentRequests}
+                    expenses={eventExpenses}
                     onRefresh={refreshAll}
                   />
                 ) : (
@@ -351,12 +377,13 @@ function MainApp() {
               {adminTab === 'my-entries' &&
                 (selectedEvent ? (
                   <PersonalHisabView
+                    key={selectedEvent.id}
                     event={selectedEvent}
                     ownerProfile={profile}
                     contributions={myContributions}
                     paymentRequests={myPaymentRequests}
                     expenses={myExpenses}
-                    canEdit={true}
+                    canEdit={selectedEvent.status === 'active'}
                     isSuperAdminView={true}
                     onRefresh={loadEventLedger}
                   />
@@ -392,21 +419,15 @@ function MainApp() {
             <NoEventsCard isSuperAdmin={false} />
           ) : (
             <PersonalHisabView
-              key={memberTab}
+              key={`${selectedEvent.id}-${memberTab}`}
               event={selectedEvent}
               ownerProfile={profile}
               contributions={myContributions}
               paymentRequests={myPaymentRequests}
               expenses={myExpenses}
               canEdit={selectedEvent.status === 'active'}
-              initialSection={
-                memberTab === 'contributions'
-                  ? 'contro'
-                  : memberTab === 'expenses'
-                  ? 'expenses'
-                  : 'all'
-              }
-              hideSectionTabs={memberTab !== 'summary'}
+              initialSection={memberTab === 'contributions' ? 'contro' : 'expenses'}
+              hideSectionTabs={true}
               onRefresh={loadEventLedger}
             />
           )}

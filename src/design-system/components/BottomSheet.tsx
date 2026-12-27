@@ -37,18 +37,18 @@ export function BottomSheet({ open, onClose, title, subtitle, children }: Bottom
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-md bg-surface rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden animate-slide-up">
-        <div className="w-10 h-1 bg-border rounded-md mx-auto mt-3 sm:hidden shrink-0" />
-        <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-border shrink-0">
+      <div className="relative z-10 w-full max-w-md bg-surface rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden animate-slide-up">
+        <div className="w-9 h-1 bg-border rounded-md mx-auto mt-2.5 sm:hidden shrink-0" />
+        <div className="flex items-start justify-between gap-3 px-4 pt-3 pb-2.5 border-b border-border shrink-0">
           <div className="min-w-0">
-            <h2 className="text-base font-extrabold text-ink truncate">{title}</h2>
-            {subtitle && <p className="text-xs text-ink-muted mt-0.5">{subtitle}</p>}
+            <h2 className="text-sm font-extrabold text-ink truncate">{title}</h2>
+            {subtitle && <p className="text-[11px] text-ink-muted mt-0.5">{subtitle}</p>}
           </div>
-          <IconButton variant="secondary" size="md" onClick={onClose} aria-label="Close">
+          <IconButton variant="secondary" size="sm" onClick={onClose} aria-label="Close">
             <X className="w-4 h-4" />
           </IconButton>
         </div>
-        <div className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y">
+        <div className="p-4 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y">
           {children}
         </div>
       </div>

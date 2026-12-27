@@ -28,7 +28,7 @@ export function SegmentedTabs<T extends string>({
 }: SegmentedTabsProps<T>) {
   const colsClass = options.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
   return (
-    <div className={`grid ${colsClass} bg-secondary p-1 rounded-2xl ${className}`}>
+    <div className={`grid ${colsClass} bg-secondary p-1 rounded-xl ${className}`}>
       {options.map((opt) => {
         const isActive = opt.value === value;
         const activeClass = ACTIVE_TONE_CLASSES[opt.activeTone ?? 'default'];
@@ -37,7 +37,7 @@ export function SegmentedTabs<T extends string>({
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value)}
-            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            className={`min-h-[34px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
               isActive ? activeClass : 'text-ink-muted hover:text-ink'
             }`}
           >

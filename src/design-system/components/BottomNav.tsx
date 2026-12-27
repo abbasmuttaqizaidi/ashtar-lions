@@ -9,7 +9,8 @@ export interface BottomNavItem {
 }
 
 export function BottomNav({ items }: { items: BottomNavItem[] }) {
-  const gridCols = items.length === 4 ? 'grid-cols-4' : 'grid-cols-3';
+  const gridCols =
+    items.length === 2 ? 'grid-cols-2' : items.length === 4 ? 'grid-cols-4' : 'grid-cols-3';
   return (
     <nav
       aria-label="Primary Navigation"
@@ -21,7 +22,7 @@ export function BottomNav({ items }: { items: BottomNavItem[] }) {
             key={item.id}
             type="button"
             onClick={item.onClick}
-            className={`min-h-[48px] rounded-2xl flex flex-col items-center justify-center gap-0.5 transition ${
+            className={`min-h-[42px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition ${
               item.active
                 ? 'bg-primary text-primary-foreground font-bold'
                 : 'text-ink-muted hover:text-ink hover:bg-secondary font-semibold'

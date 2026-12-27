@@ -1,22 +1,24 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Banknote, Check, Copy, ExternalLink, QrCode } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, Check, Copy, ExternalLink, QrCode, User, Users } from 'lucide-react';
 import {
   Alert,
   BottomSheet,
   Button,
   ButtonLink,
   Card,
+  Collapsible,
   InputField,
   SegmentedTabs,
   SelectField,
 } from '../design-system';
 import { saveContribution, savePaymentRequest } from '../lib/api';
-import { formatINR, todayISO } from '../lib/format';
-import type { Contribution, PaymentMode, Profile } from '../types/database';
+import { formatINR, formatShortDate, todayISO } from '../lib/format';
+import type { Contribution, PaymentMode, PaymentRequest, Profile } from '../types/database';
 
 const UPI_ID = 'yamzaidi@ptyes';
 const UPI_PAYEE_NAME = 'SYED ABBAS MUTTAQI ZAIDI';
 const PAYMENT_MODES: PaymentMode[] = ['UPI', 'Cash', 'Bank Transfer', 'Other'];
+const QUICK_AMOUNTS = [500, 1000, 2000, 5000] as const;
 
 interface ContributionModalProps {
   open: boolean;
@@ -25,9 +27,17 @@ interface ContributionModalProps {
   targetUserId: string;
   defaultContributorName: string;
   memberOptions?: Profile[];
+  contributions?: Contribution[];
+  paymentRequests?: PaymentRequest[];
   isAdminDirect?: boolean;
   editingContribution?: Contribution | null;
   onSaved: () => Promise<void>;
+}
+
+function isSelfEntryName(entryName: string | null | undefined, expectedSelfName: string) {
+  const normalizedEntry = (entryName ?? '').trim().toLowerCase();
+  const normalizedSelf = expectedSelfName.trim().toLowerCase();
+  return !normalizedEntry || (normalizedSelf.length > 0 && normalizedEntry === normalizedSelf);
 }
 
 export function ContributionModal({
@@ -37,6 +47,8 @@ export function ContributionModal({
   targetUserId,
   defaultContributorName,
   memberOptions,
+  contributions = [],
+  paymentRequests = [],
   isAdminDirect = false,
   editingContribution = null,
   onSaved,
@@ -44,42 +56,99 @@ export function ContributionModal({
   const [step, setStep] = useState<'details' | 'qr'>('details');
   const [selectedUserId, setSelectedUserId] = useState(targetUserId);
   const [amount, setAmount] = useState('');
-  const [contributorName, setContributorName] = useState('');
+  const [source, setSource] = useState<'self' | 'from'>('self');
+  const [fromName, setFromName] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [contributedOn, setContributedOn] = useState(todayISO());
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const selectedMember = memberOptions?.find((m) => m.id === selectedUserId);
+  const selfName = selectedMember?.name ?? defaultContributorName;
+
+  const hasSelfContributionForUser = useCallback(
+    (userId: string, expectedSelfName: string) => {
+      const hasApprovedSelf = contributions.some(
+        (c) =>
+          c.event_id === eventId &&
+          c.user_id === userId &&
+          isSelfEntryName(c.contributor_name, expectedSelfName)
+      );
+      if (hasApprovedSelf) return true;
+      return paymentRequests.some(
+        (r) =>
+          r.event_id === eventId &&
+          r.user_id === userId &&
+          r.status !== 'rejected' &&
+          isSelfEntryName(r.contributor_name, expectedSelfName)
+      );
+    },
+    [contributions, paymentRequests, eventId]
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setStep('details');
     setCopied(false);
     setError(null);
+    setShowMoreDetails(false);
 
     if (editingContribution) {
       setSelectedUserId(editingContribution.user_id);
       setAmount(String(editingContribution.amount));
-      setContributorName(editingContribution.contributor_name || defaultContributorName);
+      const matchedMember = memberOptions?.find((m) => m.id === editingContribution.user_id);
+      const expectedSelf = matchedMember?.name ?? defaultContributorName;
+      const existingName = (editingContribution.contributor_name || '').trim();
+      if (existingName && !isSelfEntryName(existingName, expectedSelf)) {
+        setSource('from');
+        setFromName(existingName);
+      } else {
+        setSource('self');
+        setFromName('');
+      }
       setPaymentMode(editingContribution.payment_mode || 'UPI');
       setContributedOn(editingContribution.contributed_on || todayISO());
     } else {
       const initialMember = memberOptions?.[0];
-      setSelectedUserId(initialMember?.id ?? targetUserId);
+      const initialUserId = initialMember?.id ?? targetUserId;
+      const initialSelfName = initialMember?.name ?? defaultContributorName;
+      setSelectedUserId(initialUserId);
       setAmount('');
-      setContributorName(initialMember?.name ?? defaultContributorName);
+      setSource(hasSelfContributionForUser(initialUserId, initialSelfName) ? 'from' : 'self');
+      setFromName('');
       setPaymentMode('UPI');
       setContributedOn(todayISO());
     }
-  }, [open, editingContribution, defaultContributorName, targetUserId, memberOptions]);
+  }, [
+    open,
+    editingContribution,
+    defaultContributorName,
+    targetUserId,
+    memberOptions,
+    hasSelfContributionForUser,
+  ]);
 
   const numericAmount = Number(amount);
   const isEditing = Boolean(editingContribution);
   const isOnlineMemberPayment = !isAdminDirect && !editingContribution && paymentMode === 'UPI';
+  const resolvedContributorName = source === 'from' ? fromName.trim() : selfName;
 
   const submitEntry = async () => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setError('Please enter a valid amount greater than 0.');
+      return;
+    }
+    if (source === 'from' && !fromName.trim()) {
+      setError("Please enter the person's name.");
       return;
     }
 
@@ -92,7 +161,7 @@ export function ContributionModal({
           event_id: eventId,
           user_id: editingContribution?.user_id ?? selectedUserId,
           amount: numericAmount,
-          contributor_name: contributorName || defaultContributorName,
+          contributor_name: resolvedContributorName,
           payment_mode: paymentMode,
           transaction_ref: editingContribution?.transaction_ref ?? '',
           note: editingContribution?.note ?? '',
@@ -103,7 +172,7 @@ export function ContributionModal({
           event_id: eventId,
           user_id: selectedUserId,
           amount: numericAmount,
-          contributor_name: contributorName || defaultContributorName,
+          contributor_name: resolvedContributorName,
           payment_mode: paymentMode === 'Cash' ? 'Cash' : 'UPI',
           transaction_ref: '',
           note: '',
@@ -124,6 +193,10 @@ export function ContributionModal({
     e.preventDefault();
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setError('Please enter a valid amount greater than 0.');
+      return;
+    }
+    if (source === 'from' && !fromName.trim()) {
+      setError("Please enter the person's name.");
       return;
     }
     setError(null);
@@ -165,18 +238,18 @@ export function ContributionModal({
           ? 'Edit Contribution'
           : isAdminDirect
           ? 'Record Contribution'
-          : 'Add Contribution'
+          : 'Pay / Contribute'
       }
       subtitle={
         step === 'qr'
-          ? 'Scan the QR code below and submit for Admin approval'
+          ? 'Pay on this QR and tap I Have Paid'
           : isAdminDirect
-          ? 'Directly record an approved contribution for this event'
-          : 'Choose Online (QR) or Cash payment'
+          ? 'Record an approved contribution for this event'
+          : 'Add a Self or From contribution'
       }
     >
       {step === 'details' ? (
-        <form onSubmit={handleDetailsSubmit} className="space-y-4">
+        <form onSubmit={handleDetailsSubmit} className="space-y-3">
           {!isEditing && memberOptions && memberOptions.length > 0 && (
             <SelectField
               label="Member"
@@ -184,10 +257,12 @@ export function ContributionModal({
               onChange={(e) => {
                 const nextId = e.target.value;
                 setSelectedUserId(nextId);
-                const matched = memberOptions.find((m) => m.id === nextId);
-                if (matched) setContributorName(matched.name);
+                const nextMember = memberOptions.find((m) => m.id === nextId);
+                const nextSelfName = nextMember?.name ?? defaultContributorName;
+                setSource(hasSelfContributionForUser(nextId, nextSelfName) ? 'from' : 'self');
+                setError(null);
               }}
-              className="min-h-[46px] font-medium"
+              className="font-medium"
             >
               {memberOptions.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -197,59 +272,103 @@ export function ContributionModal({
             </SelectField>
           )}
 
-          {!isAdminDirect && !editingContribution && (
-            <div>
-              <p className="block text-xs font-bold text-ink uppercase tracking-wide mb-1.5">
-                Payment Method
-              </p>
-              <SegmentedTabs
-                value={memberPaymentChannel}
-                onChange={(next) => setPaymentMode(next)}
-                options={[
-                  {
-                    value: 'UPI',
-                    label: 'Online (QR)',
-                    icon: <QrCode className="w-3.5 h-3.5" />,
-                  },
-                  {
-                    value: 'Cash',
-                    label: 'Cash',
-                    icon: <Banknote className="w-3.5 h-3.5" />,
-                  },
-                ]}
-              />
-            </div>
+          <SegmentedTabs
+            value={source}
+            onChange={(next) => {
+              setSource(next);
+              setError(null);
+            }}
+            options={[
+              {
+                value: 'self',
+                label: 'Self',
+                icon: <User className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'from',
+                label: 'From',
+                icon: <Users className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
+
+          {source === 'from' && (
+            <InputField
+              label="Person Name"
+              type="text"
+              required
+              placeholder="Enter person's name"
+              value={fromName}
+              onChange={(e) => setFromName(e.target.value)}
+            />
           )}
 
-          <InputField
-            label="Amount (₹)"
-            type="number"
-            inputMode="decimal"
-            step="any"
-            min="1"
-            required
-            placeholder="e.g. 2000"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="text-base font-bold font-mono-num"
-          />
+          <div className="space-y-2">
+            <InputField
+              label="Amount (₹)"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="1"
+              required
+              placeholder="Enter amount (e.g. 2000)"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="text-base font-bold font-mono-num"
+            />
+            {!isEditing && (
+              <div className="grid grid-cols-4 gap-1.5">
+                {QUICK_AMOUNTS.map((preset) => (
+                  <Button
+                    key={preset}
+                    variant={amount === String(preset) ? 'primary' : 'outline'}
+                    size="sm"
+                    onClick={() => setAmount(String(preset))}
+                    className="font-mono-num rounded-lg px-2"
+                  >
+                    ₹{preset}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
 
-          <InputField
-            label="Contributed By"
-            type="text"
-            required
-            placeholder="e.g. Ali Abbas"
-            value={contributorName}
-            onChange={(e) => setContributorName(e.target.value)}
-          />
+          {!isAdminDirect ? (
+            <>
+              <SelectField
+                label="Payment Method"
+                value={memberPaymentChannel}
+                onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
+                className="font-medium"
+              >
+                <option value="UPI">Online (QR)</option>
+                <option value="Cash">Cash (Pending Admin Approval)</option>
+              </SelectField>
 
-          <div className={`grid ${isAdminDirect ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
-            {isAdminDirect && (
+              <Collapsible
+                title="Details"
+                summary={`Date: ${
+                  contributedOn === todayISO() ? 'Today' : formatShortDate(contributedOn)
+                }`}
+                open={showMoreDetails}
+                onToggle={() => setShowMoreDetails((prev) => !prev)}
+              >
+                <InputField
+                  label="Date"
+                  type="date"
+                  required
+                  value={contributedOn}
+                  onChange={(e) => setContributedOn(e.target.value)}
+                />
+              </Collapsible>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
               <SelectField
                 label="Mode"
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
-                className="min-h-[46px] font-medium"
+                className="font-medium"
               >
                 {PAYMENT_MODES.map((mode) => (
                   <option key={mode} value={mode}>
@@ -257,72 +376,45 @@ export function ContributionModal({
                   </option>
                 ))}
               </SelectField>
-            )}
 
-            <InputField
-              label="Date"
-              type="date"
-              required
-              value={contributedOn}
-              onChange={(e) => setContributedOn(e.target.value)}
-            />
-          </div>
-
-          {!isAdminDirect && !editingContribution && (
-            <Alert
-              variant="info"
-              icon={
-                paymentMode === 'Cash' ? (
-                  <Banknote className="w-4 h-4 text-ink" />
-                ) : (
-                  <QrCode className="w-4 h-4 text-ink" />
-                )
-              }
-            >
-              {paymentMode === 'Cash' ? (
-                <>
-                  Cash payments stay <strong>Pending</strong> and are recorded in your contributions
-                  once the Super Admin confirms receipt.
-                </>
-              ) : (
-                <>
-                  Next step opens the payment QR code. After paying, your request stays{' '}
-                  <strong>Pending</strong> until the Super Admin approves it.
-                </>
-              )}
-            </Alert>
+              <InputField
+                label="Date"
+                type="date"
+                required
+                value={contributedOn}
+                onChange={(e) => setContributedOn(e.target.value)}
+              />
+            </div>
           )}
 
           {error && <Alert variant="error">{error}</Alert>}
 
-          <div className="space-y-2">
-            <Button
-              type="submit"
-              variant={isOnlineMemberPayment ? 'primary' : 'positive'}
-              size="lg"
-              fullWidth
-              disabled={saving}
-              icon={isOnlineMemberPayment ? <QrCode className="w-4 h-4" /> : undefined}
-            >
-              {saving
-                ? 'Saving...'
-                : isOnlineMemberPayment
-                ? 'Proceed to Pay (Show QR)'
-                : isEditing
-                ? 'Update Entry'
-                : paymentMode === 'Cash' && !isAdminDirect
-                ? 'Submit Cash Payment'
-                : 'Save Contribution'}
-            </Button>
-          </div>
+          <Button
+            type="submit"
+            variant={isOnlineMemberPayment ? 'primary' : 'positive'}
+            size="lg"
+            fullWidth
+            disabled={saving}
+            icon={isOnlineMemberPayment ? <QrCode className="w-4 h-4" /> : undefined}
+          >
+            {saving
+              ? 'Saving...'
+              : isOnlineMemberPayment
+              ? 'Proceed to Pay (QR)'
+              : isEditing
+              ? 'Update Entry'
+              : paymentMode === 'Cash' && !isAdminDirect
+              ? 'Submit Cash Payment'
+              : 'Save Contribution'}
+          </Button>
         </form>
       ) : (
         <div className="space-y-4">
-          <Card variant="primary" padding="md" className="text-center">
+          <Card variant="primary" padding="md" className="text-center rounded-2xl">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
               Amount to Pay
             </p>
-            <p className="text-3xl font-extrabold font-mono-num text-white mt-0.5">
+            <p className="text-2xl font-extrabold font-mono-num text-white mt-0.5">
               {formatINR(numericAmount)}
             </p>
           </Card>
@@ -331,7 +423,7 @@ export function ContributionModal({
             <img
               src="/upi-qr.jpg"
               alt="UPI Payment QR Code"
-              className="w-56 max-w-full aspect-square object-contain"
+              className="w-52 max-w-full aspect-square object-contain"
             />
 
             <div className="w-full mt-3 pt-3 border-t border-border flex items-center justify-between gap-2">
@@ -369,8 +461,7 @@ export function ContributionModal({
           </ButtonLink>
 
           <Alert variant="neutral">
-            Status stays <strong>Pending</strong>. Your contribution will be recorded for this event
-            only after the Super Admin approves it.
+            Status stays <strong>Pending</strong> until the Super Admin approves your payment.
           </Alert>
 
           {error && <Alert variant="error">{error}</Alert>}

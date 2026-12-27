@@ -19,9 +19,9 @@ const VARIANT_CLASSES: Record<IconBoxVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<IconBoxSize, string> = {
-  sm: 'w-8 h-8 rounded-xl',
-  md: 'w-10 h-10 rounded-xl',
-  lg: 'w-12 h-12 rounded-2xl',
+  sm: 'w-7 h-7 rounded-lg',
+  md: 'w-8 h-8 rounded-lg',
+  lg: 'w-10 h-10 rounded-xl',
 };
 
 export function IconBox({

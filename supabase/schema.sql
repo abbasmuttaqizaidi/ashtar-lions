@@ -442,12 +442,21 @@ create policy "events_delete_admin"
   on ashtar_lions.annual_events for delete
   using (ashtar_lions.is_super_admin());
 
--- Contributions: Members can ONLY read their own recorded/approved payments.
+-- Contributions: Members can ONLY read their own recorded/approved payments for the active event.
 -- ONLY Super Admin (or review_payment_request RPC) can insert/update/delete.
 drop policy if exists "contributions_select_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_select_own_or_admin"
   on ashtar_lions.contributions for select
-  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
 
 drop policy if exists "contributions_insert_own_or_admin" on ashtar_lions.contributions;
 create policy "contributions_insert_own_or_admin"
@@ -465,11 +474,20 @@ create policy "contributions_delete_own_or_admin"
   on ashtar_lions.contributions for delete
   using (ashtar_lions.is_super_admin());
 
--- Payment Requests: Members submit & edit/cancel their own non-approved requests; Super Admin sees & reviews all
+-- Payment Requests: Members only see/submit/withdraw requests for the active event; Super Admin sees & reviews all
 drop policy if exists "payment_requests_select_own_or_admin" on ashtar_lions.payment_requests;
 create policy "payment_requests_select_own_or_admin"
   on ashtar_lions.payment_requests for select
-  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
 
 drop policy if exists "payment_requests_insert_own_or_admin" on ashtar_lions.payment_requests;
 create policy "payment_requests_insert_own_or_admin"
@@ -506,11 +524,20 @@ create policy "payment_requests_delete_own_or_admin"
     )
   );
 
--- Expenses
+-- Expenses: Members only see/manage expenses for the active event; Super Admin sees all
 drop policy if exists "expenses_select_own_or_admin" on ashtar_lions.expenses;
 create policy "expenses_select_own_or_admin"
   on ashtar_lions.expenses for select
-  using (user_id = auth.uid() or ashtar_lions.is_super_admin());
+  using (
+    ashtar_lions.is_super_admin()
+    or (
+      user_id = auth.uid()
+      and exists (
+        select 1 from ashtar_lions.annual_events e
+        where e.id = event_id and e.status = 'active'
+      )
+    )
+  );
 
 drop policy if exists "expenses_insert_own_or_admin" on ashtar_lions.expenses;
 create policy "expenses_insert_own_or_admin"

@@ -33,7 +33,6 @@ import {
 } from '../lib/api';
 import { formatDateRange, formatINR, formatShortDate } from '../lib/format';
 import {
-  EXPENSE_CATEGORIES,
   type AnnualEvent,
   type ApprovalStatus,
   type Contribution,
@@ -76,7 +75,6 @@ export function PersonalHisabView({
   onRefresh,
 }: PersonalHisabViewProps) {
   const [section, setSection] = useState<LedgerSection>(initialSection);
-  const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [controModalOpen, setControModalOpen] = useState(false);
   const [editingContro, setEditingContro] = useState<Contribution | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
@@ -114,16 +112,6 @@ export function PersonalHisabView({
     };
   }, [contributions, pendingRequests, expenses]);
 
-  const filteredExpenses = useMemo(() => {
-    if (categoryFilter === 'All') return expenses;
-    return expenses.filter((item) => item.category === categoryFilter);
-  }, [expenses, categoryFilter]);
-
-  const filteredExpenseTotal = useMemo(
-    () => filteredExpenses.reduce((sum, item) => sum + item.amount, 0),
-    [filteredExpenses]
-  );
-
   const timeline = useMemo<TimelineItem[]>(() => {
     const items: TimelineItem[] = [
       ...contributions.map((c) => ({
@@ -132,7 +120,7 @@ export function PersonalHisabView({
         createdAt: c.created_at,
         data: c,
       })),
-      ...filteredExpenses.map((ex) => ({
+      ...expenses.map((ex) => ({
         kind: 'expense' as const,
         date: ex.spent_on,
         createdAt: ex.created_at,
@@ -145,7 +133,7 @@ export function PersonalHisabView({
       if (dateCompare !== 0) return dateCompare;
       return b.createdAt.localeCompare(a.createdAt);
     });
-  }, [contributions, filteredExpenses]);
+  }, [contributions, expenses]);
 
   const handleDeleteContro = async (id: string) => {
     setDeletingId(id);
@@ -203,10 +191,6 @@ export function PersonalHisabView({
   };
 
   const isOverspent = totals.balance < 0;
-  const usedCategoriesCount = useMemo(
-    () => new Set(expenses.map((item) => item.category)).size,
-    [expenses]
-  );
 
   return (
     <div className="space-y-4">
@@ -263,21 +247,27 @@ export function PersonalHisabView({
         {activeSection === 'expenses' && (
           <>
             <div className="flex items-baseline justify-between gap-2 mb-2.5">
-              <p className="text-xs text-slate-400 font-medium">
-                {categoryFilter === 'All' ? 'Total Spent' : `${categoryFilter} Spent`}
-              </p>
+              <p className="text-xs text-slate-400 font-medium">Total Spent</p>
               <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
-                {formatINR(categoryFilter === 'All' ? totals.totalSpent : filteredExpenseTotal)}
+                {formatINR(totals.totalSpent)}
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
+              <StatBox
+                label="Contributed"
+                value={formatINR(totals.totalContro)}
+                tone="positive"
+              />
+              <StatBox
+                label="Balance"
+                value={formatINR(totals.balance)}
+                tone={isOverspent ? 'negative' : 'neutral'}
+              />
               <StatBox
                 label="Items"
-                value={String(filteredExpenses.length)}
-                icon={<ArrowUpRight className="w-3 h-3" />}
+                value={String(expenses.length)}
                 tone="negative"
               />
-              <StatBox label="Categories" value={String(usedCategoriesCount)} tone="neutral" />
             </div>
           </>
         )}
@@ -350,11 +340,11 @@ export function PersonalHisabView({
             setControModalOpen(true);
           }}
         >
-          Add Contribution
+          {isSuperAdminView ? 'Add Contribution' : 'Pay / Contribute'}
         </Button>
       )}
 
-      {canEdit && activeSection === 'expenses' && (
+      {canEdit && activeSection === 'expenses' && isSuperAdminView && (
         <Button
           variant="primary"
           size="md"
@@ -369,7 +359,7 @@ export function PersonalHisabView({
         </Button>
       )}
 
-      {canEdit && activeSection === 'all' && (
+      {canEdit && activeSection === 'all' && isSuperAdminView && (
         <div className="grid grid-cols-2 gap-3">
           <Button
             variant="positive"
@@ -412,22 +402,6 @@ export function PersonalHisabView({
             { value: 'expenses', label: `Expenses (${expenses.length})`, activeTone: 'negative' },
           ]}
         />
-      )}
-
-      {(activeSection === 'expenses' || activeSection === 'all') && expenses.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {['All', ...EXPENSE_CATEGORIES].map((cat) => (
-            <Button
-              key={cat}
-              variant={categoryFilter === cat ? 'primary' : 'outline'}
-              size="sm"
-              onClick={() => setCategoryFilter(cat)}
-              className="shrink-0 rounded-lg"
-            >
-              {cat}
-            </Button>
-          ))}
-        </div>
       )}
 
       <div className="space-y-4">
@@ -494,18 +468,14 @@ export function PersonalHisabView({
 
         {activeSection === 'expenses' && (
           <div className="space-y-2.5">
-            {filteredExpenses.length === 0 ? (
+            {expenses.length === 0 ? (
               <EmptyState
                 icon={<Receipt className="w-6 h-6 text-negative-ink" />}
-                title={
-                  categoryFilter === 'All'
-                    ? 'No expenses listed yet'
-                    : `No expenses in ${categoryFilter}`
-                }
+                title="No expenses listed yet"
                 description="Tap 'Add Expense' to list items spent for this event."
               />
             ) : (
-              filteredExpenses.map((item) => (
+              expenses.map((item) => (
                 <ExpenseRow
                   key={item.id}
                   item={item}
@@ -598,12 +568,31 @@ export function PersonalHisabView({
         )}
       </div>
 
+      {!isSuperAdminView && canEdit && activeSection !== 'contro' && (
+        <div className="fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-md px-4 pointer-events-none z-20 flex justify-end">
+          <Button
+            variant="primary"
+            size="sm"
+            aria-label="Add Expense"
+            onClick={() => {
+              setEditingExpense(null);
+              setExpenseModalOpen(true);
+            }}
+            className="pointer-events-auto w-12 h-12 px-0 rounded-2xl shadow-lg shadow-slate-950/25"
+          >
+            <Plus className="w-5 h-5 stroke-[2.5]" />
+          </Button>
+        </div>
+      )}
+
       <ContributionModal
         open={controModalOpen}
         onClose={() => setControModalOpen(false)}
         eventId={event.id}
         targetUserId={ownerProfile.id}
         defaultContributorName={ownerProfile.name}
+        contributions={contributions}
+        paymentRequests={paymentRequests}
         isAdminDirect={isSuperAdminView}
         editingContribution={editingContro}
         onSaved={onRefresh}

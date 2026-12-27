@@ -1,8 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, BottomSheet, Button, InputField, SelectField } from '../design-system';
+import {
+  Alert,
+  BottomSheet,
+  Button,
+  Collapsible,
+  InputField,
+  SelectField,
+  TextareaField,
+} from '../design-system';
 import { saveExpense } from '../lib/api';
-import { todayISO } from '../lib/format';
-import { EXPENSE_CATEGORIES, type Expense, type Profile } from '../types/database';
+import { formatShortDate, todayISO } from '../lib/format';
+import type { Expense, Profile } from '../types/database';
 
 interface ExpenseModalProps {
   open: boolean;
@@ -28,21 +36,23 @@ export function ExpenseModal({
   const [selectedUserId, setSelectedUserId] = useState(targetUserId);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [spentBy, setSpentBy] = useState('');
   const [spentOn, setSpentOn] = useState(todayISO());
   const [note, setNote] = useState('');
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    const isAdminOrEdit = Boolean(editing || (memberOptions && memberOptions.length > 0));
+    setShowMoreDetails(isAdminOrEdit);
+
     if (editing) {
       setSelectedUserId(editing.user_id);
       setTitle(editing.title);
       setAmount(String(editing.amount));
-      setCategory(editing.category || EXPENSE_CATEGORIES[0]);
       setSpentBy(editing.spent_by || defaultSpentBy);
       setSpentOn(editing.spent_on || todayISO());
       setNote(editing.note || '');
@@ -51,7 +61,6 @@ export function ExpenseModal({
       setSelectedUserId(initialMember?.id ?? targetUserId);
       setTitle('');
       setAmount('');
-      setCategory(EXPENSE_CATEGORIES[0]);
       setSpentBy(initialMember?.name ?? defaultSpentBy);
       setSpentOn(todayISO());
       setNote('');
@@ -62,7 +71,7 @@ export function ExpenseModal({
     e.preventDefault();
     const numericAmount = Number(amount);
     if (!title.trim()) {
-      setError('Please enter what was purchased or spent on.');
+      setError('Please enter what you spent on.');
       return;
     }
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
@@ -79,7 +88,7 @@ export function ExpenseModal({
         user_id: editing?.user_id ?? selectedUserId,
         title,
         amount: numericAmount,
-        category,
+        category: editing?.category || 'General',
         spent_by: spentBy || defaultSpentBy,
         note,
         spent_on: spentOn,
@@ -98,9 +107,9 @@ export function ExpenseModal({
       open={open}
       onClose={onClose}
       title={editing ? 'Edit Expense' : 'Add Expense'}
-      subtitle="List what you spent from your event contribution"
+      subtitle="Record what you spent for this event"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-3">
         {!editing && memberOptions && memberOptions.length > 0 && (
           <SelectField
             label="Member"
@@ -111,7 +120,7 @@ export function ExpenseModal({
               const matched = memberOptions.find((m) => m.id === nextId);
               if (matched) setSpentBy(matched.name);
             }}
-            className="min-h-[46px] font-medium"
+            className="font-medium"
           >
             {memberOptions.map((m) => (
               <option key={m.id} value={m.id}>
@@ -122,66 +131,61 @@ export function ExpenseModal({
         )}
 
         <InputField
-          label="Item / Expense Description"
+          label="What did you spend on?"
           type="text"
           required
-          placeholder="e.g. Chairs & Tent, Snacks, Sound System"
+          placeholder="e.g. Snacks, Chairs, Sound System"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
 
-        <div className="grid grid-cols-2 gap-3">
-          <InputField
-            label="Amount (₹)"
-            type="number"
-            inputMode="decimal"
-            step="any"
-            min="1"
-            required
-            placeholder="e.g. 450"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="text-base font-bold font-mono-num"
-          />
-
-          <InputField
-            label="Date"
-            type="date"
-            required
-            value={spentOn}
-            onChange={(e) => setSpentOn(e.target.value)}
-          />
-        </div>
-
-        <SelectField
-          label="Category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="min-h-[46px] font-medium"
-        >
-          {EXPENSE_CATEGORIES.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </SelectField>
-
         <InputField
-          label="Spent By"
-          type="text"
+          label="Amount (₹)"
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min="1"
           required
-          placeholder="e.g. Ali Abbas"
-          value={spentBy}
-          onChange={(e) => setSpentBy(e.target.value)}
+          placeholder="e.g. 450"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          className="text-base font-bold font-mono-num"
         />
 
-        <InputField
-          label="Note / Vendor Details (Optional)"
-          type="text"
-          placeholder="e.g. Paid to vendor"
+        <TextareaField
+          label="Notes (optional)"
+          rows={3}
+          placeholder="Add any details or description..."
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
+
+        <Collapsible
+          title="Details"
+          summary={`By ${spentBy || defaultSpentBy} • ${
+            spentOn === todayISO() ? 'Today' : formatShortDate(spentOn)
+          }`}
+          open={showMoreDetails}
+          onToggle={() => setShowMoreDetails((prev) => !prev)}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <InputField
+              label="Date"
+              type="date"
+              required
+              value={spentOn}
+              onChange={(e) => setSpentOn(e.target.value)}
+            />
+            <InputField
+              label="Spent By"
+              type="text"
+              required
+              placeholder="e.g. Ali Abbas"
+              value={spentBy}
+              onChange={(e) => setSpentBy(e.target.value)}
+            />
+          </div>
+        </Collapsible>
 
         {error && <Alert variant="error">{error}</Alert>}
 

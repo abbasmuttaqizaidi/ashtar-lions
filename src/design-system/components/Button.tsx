@@ -13,9 +13,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-[36px] px-3 text-xs rounded-xl',
-  md: 'min-h-[46px] px-4 text-sm rounded-2xl',
-  lg: 'min-h-[50px] px-5 text-sm rounded-2xl',
+  sm: 'min-h-[32px] px-2.5 text-xs rounded-lg',
+  md: 'min-h-[38px] px-3.5 text-xs rounded-xl',
+  lg: 'min-h-[42px] px-4 text-sm rounded-xl',
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -87,8 +87,8 @@ const ICON_VARIANT_CLASSES = {
 };
 
 const ICON_SIZE_CLASSES = {
-  sm: 'w-8 h-8 rounded-lg',
-  md: 'w-9 h-9 rounded-xl',
+  sm: 'w-7 h-7 rounded-lg',
+  md: 'w-8 h-8 rounded-lg',
 };
 
 export function IconButton({

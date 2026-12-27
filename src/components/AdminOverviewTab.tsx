@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Crown,
+  Lock,
   Plus,
   Receipt,
   Search,
@@ -31,7 +32,6 @@ import {
 } from '../lib/api';
 import { formatDateRange, formatINR } from '../lib/format';
 import {
-  EXPENSE_CATEGORIES,
   type AnnualEvent,
   type ApprovalStatus,
   type Contribution,
@@ -78,7 +78,6 @@ export function AdminOverviewTab({
 }: AdminOverviewTabProps) {
   const [section, setSection] = useState<AdminOverviewSection>('members');
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   const [controModalOpen, setControModalOpen] = useState(false);
@@ -112,7 +111,6 @@ export function AdminOverviewTab({
     const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
     const netBalance = totalContro - totalSpent;
     const contributorsCount = new Set(contributions.map((c) => c.user_id)).size;
-    const expenseCategoriesCount = new Set(expenses.map((e) => e.category)).size;
     return {
       totalContro,
       pendingAmount,
@@ -120,7 +118,6 @@ export function AdminOverviewTab({
       totalSpent,
       netBalance,
       contributorsCount,
-      expenseCategoriesCount,
     };
   }, [contributions, pendingRequests, expenses]);
 
@@ -204,9 +201,8 @@ export function AdminOverviewTab({
 
   const filteredExpenses = useMemo(() => {
     const q = search.trim().toLowerCase();
+    if (!q) return expenses;
     return expenses.filter((e) => {
-      if (categoryFilter !== 'All' && e.category !== categoryFilter) return false;
-      if (!q) return true;
       const member = profileMap.get(e.user_id);
       return (
         e.title.toLowerCase().includes(q) ||
@@ -216,12 +212,7 @@ export function AdminOverviewTab({
         (member?.username.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [expenses, categoryFilter, profileMap, search]);
-
-  const filteredExpensesTotal = useMemo(
-    () => filteredExpenses.reduce((sum, e) => sum + e.amount, 0),
-    [filteredExpenses]
-  );
+  }, [expenses, profileMap, search]);
 
   const selectedMember = useMemo(
     () => profiles.find((p) => p.id === selectedMemberId) ?? null,
@@ -299,6 +290,7 @@ export function AdminOverviewTab({
   };
 
   const defaultMember = profiles[0];
+  const isActiveEvent = event.status === 'active';
 
   return (
     <div className="space-y-4">
@@ -425,7 +417,7 @@ export function AdminOverviewTab({
             </div>
           </Card>
 
-          {defaultMember && (
+          {isActiveEvent && defaultMember && (
             <Button
               variant="positive"
               size="md"
@@ -459,25 +451,28 @@ export function AdminOverviewTab({
             </div>
 
             <div className="flex items-baseline justify-between gap-2 mb-2.5">
-              <p className="text-xs text-slate-400">
-                {categoryFilter === 'All' ? 'Total Spent' : `${categoryFilter} Spent`}
-              </p>
+              <p className="text-xs text-slate-400">Total Spent</p>
               <p className="text-2xl font-extrabold font-mono-num tracking-tight text-white">
-                {formatINR(categoryFilter === 'All' ? eventTotals.totalSpent : filteredExpensesTotal)}
+                {formatINR(eventTotals.totalSpent)}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <StatBox label="Items" value={String(filteredExpenses.length)} tone="negative" />
+            <div className="grid grid-cols-3 gap-2">
               <StatBox
-                label="Categories"
-                value={String(eventTotals.expenseCategoriesCount)}
-                tone="neutral"
+                label="Contributed"
+                value={formatINR(eventTotals.totalContro)}
+                tone="positive"
               />
+              <StatBox
+                label="Balance"
+                value={formatINR(eventTotals.netBalance)}
+                tone={eventTotals.netBalance < 0 ? 'negative' : 'neutral'}
+              />
+              <StatBox label="Items" value={String(filteredExpenses.length)} tone="negative" />
             </div>
           </Card>
 
-          {defaultMember && (
+          {isActiveEvent && defaultMember && (
             <Button
               variant="primary"
               size="md"
@@ -492,6 +487,13 @@ export function AdminOverviewTab({
             </Button>
           )}
         </>
+      )}
+
+      {!isActiveEvent && (
+        <Alert variant="neutral" icon={<Lock className="w-4 h-4" />}>
+          This event is inactive. Set it as the current event in the Events tab to add or approve
+          entries.
+        </Alert>
       )}
 
       {actionError && <Alert variant="error">{actionError}</Alert>}
@@ -612,8 +614,8 @@ export function AdminOverviewTab({
                     key={req.id}
                     item={req}
                     memberTag={member ? `${member.name} (@${member.username})` : undefined}
-                    canDelete={true}
-                    canReview={true}
+                    canDelete={isActiveEvent}
+                    canReview={isActiveEvent}
                     reviewing={reviewingId === req.id}
                     onReview={(status) => handleReviewRequest(req.id, status)}
                     confirmDelete={confirmDeleteId === `req-${req.id}`}
@@ -646,7 +648,7 @@ export function AdminOverviewTab({
                     key={item.id}
                     item={item}
                     memberTag={member ? `${member.name} (@${member.username})` : undefined}
-                    canEdit={true}
+                    canEdit={isActiveEvent}
                     confirmDelete={confirmDeleteId === `c-${item.id}`}
                     deleting={deletingId === item.id}
                     onRequestDelete={() => setConfirmDeleteId(`c-${item.id}`)}
@@ -666,30 +668,10 @@ export function AdminOverviewTab({
 
       {section === 'expenses' && (
         <div className="space-y-3">
-          {expenses.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              {['All', ...EXPENSE_CATEGORIES].map((cat) => (
-                <Button
-                  key={cat}
-                  variant={categoryFilter === cat ? 'primary' : 'outline'}
-                  size="sm"
-                  onClick={() => setCategoryFilter(cat)}
-                  className="shrink-0 rounded-lg"
-                >
-                  {cat}
-                </Button>
-              ))}
-            </div>
-          )}
-
           {filteredExpenses.length === 0 ? (
             <EmptyState
               icon={<Receipt className="w-6 h-6 text-negative-ink" />}
-              title={
-                categoryFilter === 'All'
-                  ? 'No expenses recorded yet'
-                  : `No expenses in ${categoryFilter}`
-              }
+              title="No expenses recorded yet"
               description="Expenses added by members or Super Admin will appear here."
             />
           ) : (
@@ -701,7 +683,7 @@ export function AdminOverviewTab({
                     key={item.id}
                     item={item}
                     memberTag={member ? `${member.name} (@${member.username})` : undefined}
-                    canEdit={true}
+                    canEdit={isActiveEvent}
                     confirmDelete={confirmDeleteId === `e-${item.id}`}
                     deleting={deletingId === item.id}
                     onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
@@ -739,7 +721,7 @@ export function AdminOverviewTab({
             contributions={selectedMemberContro}
             paymentRequests={selectedMemberRequests}
             expenses={selectedMemberExpenses}
-            canEdit={true}
+            canEdit={isActiveEvent}
             isSuperAdminView={true}
             onRefresh={onRefresh}
           />
@@ -755,6 +737,8 @@ export function AdminOverviewTab({
             targetUserId={defaultMember.id}
             defaultContributorName={defaultMember.name}
             memberOptions={profiles}
+            contributions={contributions}
+            paymentRequests={paymentRequests}
             isAdminDirect={true}
             editingContribution={editingContro}
             onSaved={onRefresh}

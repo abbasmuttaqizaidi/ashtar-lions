@@ -128,11 +128,15 @@ export function AdminEventsTab({
   };
 
   const handleToggleActive = async (ev: AnnualEvent) => {
+    const activating = ev.status !== 'active';
     setBusyId(ev.id);
     setError(null);
     try {
-      await setActiveEvent(ev.status === 'active' ? null : ev.id);
+      await setActiveEvent(activating ? ev.id : null);
       await onRefreshEvents();
+      if (activating) {
+        onSelectEvent(ev.id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update active event.');
     } finally {
