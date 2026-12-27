@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Crown,
@@ -22,6 +23,7 @@ import {
   InputField,
   ProgressBar,
   SegmentedTabs,
+  SelectField,
   StatBox,
 } from '../design-system';
 import {
@@ -58,6 +60,7 @@ interface AdminOverviewTabProps {
 }
 
 type AdminOverviewSection = 'members' | 'contributions' | 'expenses';
+const EXPENSES_PAGE_SIZE = 20;
 
 interface MemberSummary {
   profile: Profile;
@@ -78,6 +81,8 @@ export function AdminOverviewTab({
 }: AdminOverviewTabProps) {
   const [section, setSection] = useState<AdminOverviewSection>('members');
   const [search, setSearch] = useState('');
+  const [expenseMemberFilter, setExpenseMemberFilter] = useState<string>('all');
+  const [expensePage, setExpensePage] = useState<number>(1);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   const [controModalOpen, setControModalOpen] = useState(false);
@@ -199,10 +204,18 @@ export function AdminOverviewTab({
     });
   }, [contributions, profileMap, search]);
 
+  const sortedMemberOptions = useMemo(
+    () => [...profiles].sort((a, b) => a.name.localeCompare(b.name)),
+    [profiles]
+  );
+
   const filteredExpenses = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return expenses;
     return expenses.filter((e) => {
+      if (expenseMemberFilter !== 'all' && e.user_id !== expenseMemberFilter) {
+        return false;
+      }
+      if (!q) return true;
       const member = profileMap.get(e.user_id);
       return (
         e.title.toLowerCase().includes(q) ||
@@ -212,7 +225,19 @@ export function AdminOverviewTab({
         (member?.username.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [expenses, profileMap, search]);
+  }, [expenses, expenseMemberFilter, profileMap, search]);
+
+  const totalExpensePages = Math.max(1, Math.ceil(filteredExpenses.length / EXPENSES_PAGE_SIZE));
+  const safeExpensePage = Math.min(expensePage, totalExpensePages);
+  const expenseStartIdx = (safeExpensePage - 1) * EXPENSES_PAGE_SIZE;
+  const paginatedExpenses = useMemo(
+    () => filteredExpenses.slice(expenseStartIdx, expenseStartIdx + EXPENSES_PAGE_SIZE),
+    [filteredExpenses, expenseStartIdx]
+  );
+  const filteredExpensesTotal = useMemo(
+    () => filteredExpenses.reduce((sum, e) => sum + e.amount, 0),
+    [filteredExpenses]
+  );
 
   const selectedMember = useMemo(
     () => profiles.find((p) => p.id === selectedMemberId) ?? null,
@@ -508,7 +533,10 @@ export function AdminOverviewTab({
             : 'Search item, member, or spent by...'
         }
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          setExpensePage(1);
+        }}
         leftAdornment={<Search className="w-4 h-4" />}
         className="bg-surface rounded-2xl"
       />
@@ -668,35 +696,115 @@ export function AdminOverviewTab({
 
       {section === 'expenses' && (
         <div className="space-y-3">
+          <div className="space-y-2">
+            <SelectField
+              aria-label="Filter expenses by member"
+              value={expenseMemberFilter}
+              onChange={(e) => {
+                setExpenseMemberFilter(e.target.value);
+                setExpensePage(1);
+              }}
+              leftAdornment={<Users className="w-4 h-4" />}
+              className="bg-surface"
+            >
+              <option value="all">All Members ({expenses.length})</option>
+              {sortedMemberOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} (@{m.username})
+                </option>
+              ))}
+            </SelectField>
+
+            {filteredExpenses.length > 0 && (
+              <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted px-0.5">
+                <span className="font-mono-num">
+                  Showing {expenseStartIdx + 1}–
+                  {Math.min(expenseStartIdx + EXPENSES_PAGE_SIZE, filteredExpenses.length)} of{' '}
+                  {filteredExpenses.length}
+                </span>
+                <span className="font-mono-num">
+                  Total:{' '}
+                  <strong className="text-negative-ink">
+                    {formatINR(filteredExpensesTotal)}
+                  </strong>
+                </span>
+              </div>
+            )}
+          </div>
+
           {filteredExpenses.length === 0 ? (
             <EmptyState
               icon={<Receipt className="w-6 h-6 text-negative-ink" />}
-              title="No expenses recorded yet"
-              description="Expenses added by members or Super Admin will appear here."
+              title={
+                expenseMemberFilter !== 'all' || search.trim()
+                  ? 'No matching expenses'
+                  : 'No expenses recorded yet'
+              }
+              description={
+                expenseMemberFilter !== 'all' || search.trim()
+                  ? 'Try selecting another member or clearing the search filter.'
+                  : 'Expenses added by members or Super Admin will appear here.'
+              }
             />
           ) : (
-            <div className="space-y-2.5">
-              {filteredExpenses.map((item) => {
-                const member = profileMap.get(item.user_id);
-                return (
-                  <ExpenseRow
-                    key={item.id}
-                    item={item}
-                    memberTag={member ? `${member.name} (@${member.username})` : undefined}
-                    canEdit={isActiveEvent}
-                    confirmDelete={confirmDeleteId === `e-${item.id}`}
-                    deleting={deletingId === item.id}
-                    onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
-                    onCancelDelete={() => setConfirmDeleteId(null)}
-                    onConfirmDelete={() => handleDeleteExpense(item.id)}
-                    onEdit={() => {
-                      setEditingExpense(item);
-                      setExpenseModalOpen(true);
+            <>
+              <div className="space-y-2.5">
+                {paginatedExpenses.map((item) => {
+                  const member = profileMap.get(item.user_id);
+                  return (
+                    <ExpenseRow
+                      key={item.id}
+                      item={item}
+                      memberTag={member ? `${member.name} (@${member.username})` : undefined}
+                      canEdit={isActiveEvent}
+                      confirmDelete={confirmDeleteId === `e-${item.id}`}
+                      deleting={deletingId === item.id}
+                      onRequestDelete={() => setConfirmDeleteId(`e-${item.id}`)}
+                      onCancelDelete={() => setConfirmDeleteId(null)}
+                      onConfirmDelete={() => handleDeleteExpense(item.id)}
+                      onEdit={() => {
+                        setEditingExpense(item);
+                        setExpenseModalOpen(true);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+
+              {totalExpensePages > 1 && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safeExpensePage <= 1}
+                    icon={<ChevronLeft className="w-4 h-4" />}
+                    onClick={() => {
+                      setExpensePage((p) => Math.max(1, p - 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                  />
-                );
-              })}
-            </div>
+                  >
+                    Prev
+                  </Button>
+
+                  <span className="text-xs font-bold text-ink font-mono-num">
+                    Page {safeExpensePage} of {totalExpensePages}
+                  </span>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safeExpensePage >= totalExpensePages}
+                    onClick={() => {
+                      setExpensePage((p) => Math.min(totalExpensePages, p + 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    Next
+                    <ChevronRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

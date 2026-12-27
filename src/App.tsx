@@ -4,6 +4,7 @@ import {
   Crown,
   LayoutDashboard,
   LogOut,
+  Plus,
   Receipt,
   RefreshCw,
   Users,
@@ -13,6 +14,7 @@ import { AdminEventsTab } from './components/AdminEventsTab';
 import { AdminMembersTab } from './components/AdminMembersTab';
 import { AdminOverviewTab } from './components/AdminOverviewTab';
 import { AuthScreen } from './components/AuthScreen';
+import { ExpenseModal } from './components/ExpenseModal';
 import { PersonalHisabView } from './components/PersonalHisabView';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -54,6 +56,7 @@ function MainApp() {
 
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
   const [memberTab, setMemberTab] = useState<MemberTab>('expenses');
+  const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
 
   const isSuperAdmin = profile?.role === 'super_admin';
 
@@ -434,6 +437,33 @@ function MainApp() {
         </main>
 
         {(isSuperAdmin || Boolean(selectedEvent)) && <BottomNav items={navItems} />}
+
+        {selectedEvent && selectedEvent.status === 'active' && (
+          <>
+            <div className="fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-md px-4 pointer-events-none z-20 flex justify-end">
+              <Button
+                variant="primary"
+                size="sm"
+                aria-label="Add Expense"
+                onClick={() => setQuickExpenseOpen(true)}
+                className="pointer-events-auto w-12 h-12 p-0 rounded-full! shadow-lg shadow-slate-950/25 ring-1 ring-border/40"
+              >
+                <Plus className="w-5 h-5 stroke-[2.5]" />
+              </Button>
+            </div>
+
+            <ExpenseModal
+              open={quickExpenseOpen}
+              onClose={() => setQuickExpenseOpen(false)}
+              eventId={selectedEvent.id}
+              targetUserId={profile.id}
+              defaultSpentBy={profile.name}
+              memberOptions={isSuperAdmin ? profiles : undefined}
+              editing={null}
+              onSaved={isSuperAdmin ? refreshAll : loadEventLedger}
+            />
+          </>
+        )}
       </div>
     </div>
   );

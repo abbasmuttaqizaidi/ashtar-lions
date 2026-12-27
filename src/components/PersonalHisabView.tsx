@@ -568,23 +568,6 @@ export function PersonalHisabView({
         )}
       </div>
 
-      {!isSuperAdminView && canEdit && activeSection !== 'contro' && (
-        <div className="fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-md px-4 pointer-events-none z-20 flex justify-end">
-          <Button
-            variant="primary"
-            size="sm"
-            aria-label="Add Expense"
-            onClick={() => {
-              setEditingExpense(null);
-              setExpenseModalOpen(true);
-            }}
-            className="pointer-events-auto w-12 h-12 px-0 rounded-2xl shadow-lg shadow-slate-950/25"
-          >
-            <Plus className="w-5 h-5 stroke-[2.5]" />
-          </Button>
-        </div>
-      )}
-
       <ContributionModal
         open={controModalOpen}
         onClose={() => setControModalOpen(false)}

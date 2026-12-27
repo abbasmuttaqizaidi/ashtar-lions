@@ -57,7 +57,8 @@ export function ExpenseModal({
       setSpentOn(editing.spent_on || todayISO());
       setNote(editing.note || '');
     } else {
-      const initialMember = memberOptions?.[0];
+      const initialMember =
+        memberOptions?.find((m) => m.id === targetUserId) ?? memberOptions?.[0];
       setSelectedUserId(initialMember?.id ?? targetUserId);
       setTitle('');
       setAmount('');
