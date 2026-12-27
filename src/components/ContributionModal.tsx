@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Check, Copy, ExternalLink, QrCode } from 'lucide-react';
+import { ArrowLeft, Banknote, Check, Copy, ExternalLink, QrCode } from 'lucide-react';
 import {
   Alert,
   BottomSheet,
@@ -7,6 +7,7 @@ import {
   ButtonLink,
   Card,
   InputField,
+  SegmentedTabs,
   SelectField,
 } from '../design-system';
 import { saveContribution, savePaymentRequest } from '../lib/api';
@@ -72,7 +73,7 @@ export function ContributionModal({
       setSelectedUserId(editingRequest.user_id);
       setAmount(String(editingRequest.amount));
       setContributorName(editingRequest.contributor_name || defaultContributorName);
-      setPaymentMode(editingRequest.payment_mode || 'UPI');
+      setPaymentMode(editingRequest.payment_mode === 'Cash' ? 'Cash' : 'UPI');
       setTransactionRef(editingRequest.transaction_ref || '');
       setContributedOn(editingRequest.paid_on || todayISO());
       setNote(editingRequest.note || '');
@@ -97,7 +98,7 @@ export function ContributionModal({
 
   const numericAmount = Number(amount);
   const isEditing = Boolean(editingContribution || editingRequest);
-  const requiresQRStep = !isAdminDirect && !editingContribution;
+  const isOnlineMemberPayment = !isAdminDirect && !editingContribution && paymentMode === 'UPI';
 
   const submitEntry = async () => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
@@ -127,8 +128,8 @@ export function ContributionModal({
           user_id: editingRequest?.user_id ?? selectedUserId,
           amount: numericAmount,
           contributor_name: contributorName || defaultContributorName,
-          payment_mode: 'UPI',
-          transaction_ref: transactionRef,
+          payment_mode: paymentMode === 'Cash' ? 'Cash' : 'UPI',
+          transaction_ref: paymentMode === 'Cash' ? '' : transactionRef,
           note,
           paid_on: contributedOn,
         });
@@ -151,7 +152,7 @@ export function ContributionModal({
     }
     setError(null);
 
-    if (requiresQRStep && !editingRequest) {
+    if (isOnlineMemberPayment && !editingRequest) {
       setStep('qr');
       return;
     }
@@ -175,27 +176,29 @@ export function ContributionModal({
     note.trim() || 'AshtarLions Contribution'
   )}`;
 
+  const memberPaymentChannel: 'UPI' | 'Cash' = paymentMode === 'Cash' ? 'Cash' : 'UPI';
+
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       title={
         step === 'qr'
-          ? 'Scan & Pay via UPI'
+          ? 'Scan & Pay via QR'
           : editingRequest
           ? 'Edit Pending Payment'
           : editingContribution
           ? 'Edit Contribution'
           : isAdminDirect
           ? 'Record Contribution'
-          : 'Pay Contribution'
+          : 'Add Contribution'
       }
       subtitle={
         step === 'qr'
-          ? 'Complete payment and submit for Admin approval'
+          ? 'Scan the QR code below and submit for Admin approval'
           : isAdminDirect
           ? 'Directly record an approved contribution for this event'
-          : 'Enter amount first to open the payment QR code'
+          : 'Choose Online (QR) or Cash payment'
       }
     >
       {step === 'details' ? (
@@ -218,6 +221,30 @@ export function ContributionModal({
                 </option>
               ))}
             </SelectField>
+          )}
+
+          {!isAdminDirect && !editingContribution && (
+            <div>
+              <p className="block text-xs font-bold text-ink uppercase tracking-wide mb-1.5">
+                Payment Method
+              </p>
+              <SegmentedTabs
+                value={memberPaymentChannel}
+                onChange={(next) => setPaymentMode(next)}
+                options={[
+                  {
+                    value: 'UPI',
+                    label: 'Online (QR)',
+                    icon: <QrCode className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    value: 'Cash',
+                    label: 'Cash',
+                    icon: <Banknote className="w-3.5 h-3.5" />,
+                  },
+                ]}
+              />
+            </div>
           )}
 
           <InputField
@@ -267,7 +294,7 @@ export function ContributionModal({
             />
           </div>
 
-          {(isEditing || isAdminDirect) && (
+          {(isEditing || isAdminDirect) && paymentMode !== 'Cash' && (
             <InputField
               label="UPI Ref / UTR (Optional)"
               type="text"
@@ -285,11 +312,28 @@ export function ContributionModal({
             onChange={(e) => setNote(e.target.value)}
           />
 
-          {requiresQRStep && !editingRequest && (
-            <Alert variant="info" icon={<QrCode className="w-4 h-4 text-ink" />}>
-              Next step opens the UPI QR code. After paying, your request stays{' '}
-              <strong>Pending</strong> and is recorded in your contributions only after Admin
-              approval.
+          {!isAdminDirect && !editingContribution && (
+            <Alert
+              variant="info"
+              icon={
+                paymentMode === 'Cash' ? (
+                  <Banknote className="w-4 h-4 text-ink" />
+                ) : (
+                  <QrCode className="w-4 h-4 text-ink" />
+                )
+              }
+            >
+              {paymentMode === 'Cash' ? (
+                <>
+                  Cash payments stay <strong>Pending</strong> and are recorded in your contributions
+                  once the Super Admin confirms receipt.
+                </>
+              ) : (
+                <>
+                  Next step opens the payment QR code. After paying, your request stays{' '}
+                  <strong>Pending</strong> until the Super Admin approves it.
+                </>
+              )}
             </Alert>
           )}
 
@@ -298,22 +342,28 @@ export function ContributionModal({
           <div className="space-y-2">
             <Button
               type="submit"
-              variant={requiresQRStep && !editingRequest ? 'primary' : 'positive'}
+              variant={isOnlineMemberPayment && !editingRequest ? 'primary' : 'positive'}
               size="lg"
               fullWidth
               disabled={saving}
-              icon={requiresQRStep && !editingRequest ? <QrCode className="w-4 h-4" /> : undefined}
+              icon={
+                isOnlineMemberPayment && !editingRequest ? (
+                  <QrCode className="w-4 h-4" />
+                ) : undefined
+              }
             >
               {saving
                 ? 'Saving...'
-                : requiresQRStep && !editingRequest
+                : isOnlineMemberPayment && !editingRequest
                 ? 'Proceed to Pay (Show QR)'
                 : isEditing
                 ? 'Update Entry'
+                : paymentMode === 'Cash' && !isAdminDirect
+                ? 'Submit Cash Payment'
                 : 'Save Contribution'}
             </Button>
 
-            {editingRequest && (
+            {editingRequest && paymentMode === 'UPI' && (
               <Button
                 variant="outline"
                 size="md"
@@ -335,14 +385,13 @@ export function ContributionModal({
             <p className="text-3xl font-extrabold font-mono-num text-white mt-0.5">
               {formatINR(numericAmount)}
             </p>
-            <p className="text-xs text-slate-300 mt-1">{UPI_PAYEE_NAME}</p>
           </Card>
 
-          <Card padding="sm" className="flex flex-col items-center">
+          <Card padding="md" className="flex flex-col items-center">
             <img
               src="/upi-qr.jpg"
-              alt="AshtarLions UPI Payment QR Code"
-              className="w-64 max-w-full rounded-xl border border-border object-contain"
+              alt="UPI Payment QR Code"
+              className="w-56 max-w-full aspect-square object-contain"
             />
 
             <div className="w-full mt-3 pt-3 border-t border-border flex items-center justify-between gap-2">
