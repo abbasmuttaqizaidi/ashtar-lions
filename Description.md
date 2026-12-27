@@ -48,7 +48,7 @@ For Supabase REST/RPC requests to reach the `ashtar_lions` schema:
 
 Supabase Authentication (`auth.users`) is shared across the project, so **Ashtar Lions** isolates its user onboarding using metadata:
 
-1. **Deterministic internal email mapping:** Users enter only a **Username** and **Password** in [`src/components/AuthScreen.tsx`](./src/components/AuthScreen.tsx). Internally, [`usernameToInternalEmail`](./src/lib/supabase.ts) maps `username` to `<username>@member.ashtarlions.app`.
+1. **Deterministic internal email mapping:** Users enter only a **Username** and **Password** in [`src/components/AuthScreen.tsx`](./src/components/AuthScreen.tsx). Internally, [`usernameToInternalEmail`](./src/lib/supabase.ts) maps `username` to `ashtarlions.member+<username>@gmail.com` (using a real domain with valid MX records so Supabase Auth validation accepts it without colliding with personal emails).
 2. **App-scoped sign-up metadata:** During sign-up in [`src/context/AuthContext.tsx`](./src/context/AuthContext.tsx), `options.data` includes:
    ```ts
    {

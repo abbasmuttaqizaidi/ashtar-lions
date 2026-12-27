@@ -160,6 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error.message.toLowerCase().includes('already registered')) {
         return { error: 'This username is already registered. Try signing in.' };
       }
+      if (
+        error.message.toLowerCase().includes('rate limit') ||
+        error.message.toLowerCase().includes('email')
+      ) {
+        return {
+          error: `${error.message} — Make sure "Confirm email" is turned OFF in Supabase → Authentication → Providers → Email.`,
+        };
+      }
       return { error: error.message };
     }
 

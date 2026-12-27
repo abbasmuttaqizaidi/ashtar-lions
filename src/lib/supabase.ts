@@ -32,7 +32,7 @@ export const supabase = createClient(
  */
 export function usernameToInternalEmail(username: string): string {
   const normalized = normalizeUsername(username);
-  return `${normalized}@member.ashtarlions.app`;
+  return `ashtarlions.member+${normalized}@gmail.com`;
 }
 
 export function normalizeUsername(username: string): string {
