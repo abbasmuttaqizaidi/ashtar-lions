@@ -1,39 +1,24 @@
-import { useState, type FormEvent } from 'react';
-import { Crown, Eye, EyeOff, Lock, LogIn, ShieldCheck, User, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { Crown, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Alert, Button, IconButton, InputField, SegmentedTabs } from '../design-system';
-import { normalizeUsername } from '../lib/supabase';
+import { Alert, Button, Card } from '../design-system';
 
 export function AuthScreen() {
-  const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [name, setName] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const { signInWithGoogle, oauthError } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const switchMode = (nextMode: 'signin' | 'signup') => {
-    setMode(nextMode);
-    setError(null);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setError(null);
     setSubmitting(true);
-
-    const res =
-      mode === 'signin'
-        ? await signIn(username, password)
-        : await signUp(name, username, password);
-
+    const res = await signInWithGoogle();
     if (res.error) {
       setError(res.error);
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
+
+  const displayError = error || oauthError;
 
   return (
     <div className="min-h-dvh bg-canvas-outer flex justify-center">
@@ -53,100 +38,35 @@ export function AuthScreen() {
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed">
-            {mode === 'signin'
-              ? 'Sign in with your unique username and password to manage your event contributions and expenses.'
-              : 'Create your member account to record your annual event contributions and track your expenses.'}
+            Sign in with your Google account to record your annual event contributions and track
+            your expenses.
           </p>
         </div>
 
-        {/* Form Body */}
-        <div className="px-6 pt-6 pb-8 flex-1 flex flex-col">
-          <SegmentedTabs
-            value={mode}
-            onChange={switchMode}
-            className="mb-6"
-            options={[
-              { value: 'signin', label: 'Sign In', icon: <LogIn className="w-4 h-4" /> },
-              { value: 'signup', label: 'Sign Up', icon: <UserPlus className="w-4 h-4" /> },
-            ]}
-          />
+        {/* Sign-In Body */}
+        <div className="px-6 pt-8 pb-8 flex-1 flex flex-col">
+          <Card padding="lg" className="space-y-4">
+            <div>
+              <h2 className="text-base font-extrabold text-ink">Sign in to continue</h2>
+              <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                New members are registered automatically on first sign-in.
+              </p>
+            </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'signup' && (
-              <InputField
-                id="name"
-                label="Full Name"
-                type="text"
-                required
-                autoComplete="name"
-                placeholder="e.g. Ali Abbas"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                leftAdornment={<User className="w-4 h-4" />}
-              />
-            )}
-
-            <InputField
-              id="username"
-              label="Username"
-              type="text"
-              required
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="username"
-              placeholder="e.g. ali_lions"
-              value={username}
-              onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-              leftAdornment={<span className="font-bold text-sm">@</span>}
-              hint={
-                mode === 'signup' && username.trim().length > 0
-                  ? `Unique ID: @${normalizeUsername(username)}`
-                  : undefined
-              }
-            />
-
-            <InputField
-              id="password"
-              label="Password"
-              type={showPassword ? 'text' : 'password'}
-              required
-              minLength={6}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              placeholder={mode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              leftAdornment={<Lock className="w-4 h-4" />}
-              rightAdornment={
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </IconButton>
-              }
-            />
-
-            {error && <Alert variant="error">{error}</Alert>}
+            {displayError && <Alert variant="error">{displayError}</Alert>}
 
             <Button
-              type="submit"
-              variant="primary"
+              variant="outline"
               size="lg"
               fullWidth
               disabled={submitting}
-              className="mt-2"
+              onClick={() => void handleGoogleSignIn()}
+              icon={<GoogleIcon />}
+              className="border-border-strong font-bold text-ink"
             >
-              {submitting
-                ? mode === 'signin'
-                  ? 'Signing in...'
-                  : 'Creating account...'
-                : mode === 'signin'
-                ? 'Sign In'
-                : 'Create Account'}
+              {submitting ? 'Redirecting to Google...' : 'Continue with Google'}
             </Button>
-          </form>
+          </Card>
 
           <div className="mt-auto pt-6">
             <Alert variant="info" icon={<ShieldCheck className="w-4 h-4 text-positive" />}>
@@ -158,5 +78,28 @@ export function AuthScreen() {
         </div>
       </div>
     </div>
+  );
+}
+
+function GoogleIcon() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
   );
 }

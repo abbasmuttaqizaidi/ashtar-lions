@@ -1,12 +1,6 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import {
-  isSupabaseConfigured,
-  normalizeUsername,
-  supabase,
-  usernameToInternalEmail,
-  validateUsername,
-} from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Profile } from '../types/database';
 
 interface AuthResult {
@@ -17,18 +11,36 @@ interface AuthContextValue {
   session: Session | null;
   profile: Profile | null;
   loading: boolean;
-  signIn: (username: string, password: string) => Promise<AuthResult>;
-  signUp: (name: string, username: string, password: string) => Promise<AuthResult>;
+  oauthError: string | null;
+  signInWithGoogle: () => Promise<AuthResult>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function readOAuthErrorFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const message =
+    searchParams.get('error_description') ||
+    hashParams.get('error_description') ||
+    searchParams.get('error') ||
+    hashParams.get('error');
+
+  if (message) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    return decodeURIComponent(message.replace(/\+/g, ' '));
+  }
+  return null;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [oauthError, setOauthError] = useState<string | null>(() => readOAuthErrorFromUrl());
 
   const loadProfile = useCallback(async (userId: string) => {
     const { data, error } = await supabase
@@ -43,7 +55,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setProfile(data as Profile | null);
+    if (data) {
+      setProfile(data as Profile);
+      return;
+    }
+
+    // First-time Google sign-in for AshtarLions: provision profile via RPC
+    const { data: createdProfile, error: rpcError } = await supabase.rpc('ensure_oauth_profile');
+    if (rpcError) {
+      console.error('Failed to provision OAuth profile:', rpcError.message);
+      setProfile(null);
+      return;
+    }
+
+    setProfile(createdProfile as Profile);
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -85,103 +110,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadProfile]);
 
-  const signIn = async (username: string, password: string): Promise<AuthResult> => {
-    const normalized = normalizeUsername(username);
-    const usernameError = validateUsername(normalized);
-    if (usernameError) return { error: usernameError };
-    if (!password) return { error: 'Please enter your password.' };
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: usernameToInternalEmail(normalized),
-      password,
-    });
-
-    if (error) {
-      if (error.message.toLowerCase().includes('invalid login credentials')) {
-        return { error: 'Invalid username or password.' };
-      }
-      if (error.message.toLowerCase().includes('email not confirmed')) {
-        return {
-          error:
-            'Account pending confirmation. Ask Super Admin to disable "Confirm email" in Supabase Auth → Providers → Email.',
-        };
-      }
-      return { error: error.message };
-    }
-
-    if (data.user) {
-      await loadProfile(data.user.id);
-    }
-    return {};
-  };
-
-  const signUp = async (name: string, username: string, password: string): Promise<AuthResult> => {
-    const trimmedName = name.trim();
-    if (trimmedName.length < 2) {
-      return { error: 'Please enter your full name (at least 2 characters).' };
-    }
-
-    const normalized = normalizeUsername(username);
-    const usernameError = validateUsername(normalized);
-    if (usernameError) return { error: usernameError };
-
-    if (password.length < 6) {
-      return { error: 'Password must be at least 6 characters.' };
-    }
-
-    // Check username availability first
-    const { data: available, error: rpcError } = await supabase.rpc('is_username_available', {
-      check_username: normalized,
-    });
-
-    if (rpcError) {
-      return {
-        error: `Database not ready (${rpcError.message}). Make sure supabase/schema.sql has been executed.`,
-      };
-    }
-
-    if (available === false) {
-      return { error: 'This username is already taken. Please choose another one.' };
-    }
-
-    const { data, error } = await supabase.auth.signUp({
-      email: usernameToInternalEmail(normalized),
-      password,
+  const signInWithGoogle = async (): Promise<AuthResult> => {
+    setOauthError(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
       options: {
-        data: {
-          app: 'ashtar_lions',
-          name: trimmedName,
-          username: normalized,
-        },
+        redirectTo: window.location.origin,
       },
     });
 
     if (error) {
-      if (error.message.toLowerCase().includes('already registered')) {
-        return { error: 'This username is already registered. Try signing in.' };
-      }
-      if (
-        error.message.toLowerCase().includes('rate limit') ||
-        error.message.toLowerCase().includes('email')
-      ) {
-        return {
-          error: `${error.message} — Make sure "Confirm email" is turned OFF in Supabase → Authentication → Providers → Email.`,
-        };
-      }
       return { error: error.message };
     }
-
-    if (!data.session) {
-      return {
-        error:
-          'Account created, but email confirmation is enabled in Supabase. Turn OFF "Confirm email" in Supabase → Authentication → Providers → Email, then sign in.',
-      };
-    }
-
-    if (data.user) {
-      await loadProfile(data.user.id);
-    }
-
     return {};
   };
 
@@ -193,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, profile, loading, signIn, signUp, signOut, refreshProfile }}
+      value={{ session, profile, loading, oauthError, signInWithGoogle, signOut, refreshProfile }}
     >
       {children}
     </AuthContext.Provider>

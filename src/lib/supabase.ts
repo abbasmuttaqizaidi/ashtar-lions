@@ -25,30 +25,3 @@ export const supabase = createClient(
     },
   }
 );
-
-/**
- * Converts a username into a deterministic internal email for Supabase Auth
- * so users only ever enter a username and password.
- */
-export function usernameToInternalEmail(username: string): string {
-  const normalized = normalizeUsername(username);
-  return `ashtarlions.member+${normalized}@gmail.com`;
-}
-
-export function normalizeUsername(username: string): string {
-  return username.trim().toLowerCase();
-}
-
-export function validateUsername(username: string): string | null {
-  const normalized = normalizeUsername(username);
-  if (normalized.length < 3) {
-    return 'Username must be at least 3 characters.';
-  }
-  if (normalized.length > 24) {
-    return 'Username must be 24 characters or fewer.';
-  }
-  if (!/^[a-z0-9._-]+$/.test(normalized)) {
-    return 'Use only letters, numbers, dots, underscores, or hyphens.';
-  }
-  return null;
-}

@@ -44,26 +44,13 @@ For Supabase REST/RPC requests to reach the `ashtar_lions` schema:
 
 ---
 
-## 3. Shared `auth.users` Isolation
+## 3. Shared `auth.users` Isolation (Google OAuth)
 
-Supabase Authentication (`auth.users`) is shared across the project, so **Ashtar Lions** isolates its user onboarding using metadata:
+Supabase Authentication (`auth.users`) is shared across the project, so **AshtarLions** isolates its user onboarding explicitly:
 
-1. **Deterministic internal email mapping:** Users enter only a **Username** and **Password** in [`src/components/AuthScreen.tsx`](./src/components/AuthScreen.tsx). Internally, [`usernameToInternalEmail`](./src/lib/supabase.ts) maps `username` to `ashtarlions.member+<username>@gmail.com` (using a real domain with valid MX records so Supabase Auth validation accepts it without colliding with personal emails).
-2. **App-scoped sign-up metadata:** During sign-up in [`src/context/AuthContext.tsx`](./src/context/AuthContext.tsx), `options.data` includes:
-   ```ts
-   {
-     app: 'ashtar_lions',
-     name: trimmedName,
-     username: normalized,
-   }
-   ```
-3. **Trigger guard (`ashtar_lions.handle_new_user()`):** The trigger on `auth.users` checks:
-   ```sql
-   if coalesce(new.raw_user_meta_data ->> 'app', '') <> 'ashtar_lions' then
-     return new;
-   end if;
-   ```
-   Any user created by the side project in `auth.users` is ignored and never added to `ashtar_lions.profiles`.
+1. **Google OAuth Sign-In:** [`src/components/AuthScreen.tsx`](./src/components/AuthScreen.tsx) uses `supabase.auth.signInWithOAuth({ provider: 'google' })`.
+2. **On-Demand Profile Provisioning (`ashtar_lions.ensure_oauth_profile()`):** When a user signs into AshtarLions, [`src/context/AuthContext.tsx`](./src/context/AuthContext.tsx) checks `ashtar_lions.profiles`. Only if no profile exists for `auth.uid()` does it call `ashtar_lions.ensure_oauth_profile()`, which derives a unique username from the user's Google email and inserts into `ashtar_lions.profiles`.
+3. **Zero cross-app leakage:** Users who sign into the side project in `public` never trigger profile creation inside `ashtar_lions.profiles` unless they explicitly open and sign into AshtarLions.
 
 ---
 
